@@ -14,7 +14,8 @@ the system log can be pushed.
    `src/Plugins/Nop.Plugin.Misc.Pushover`), or pass `-p:NopSrcDir=<path to src>`. The output goes to
    `Presentation/Nop.Web/Plugins/Misc.Pushover`.
 2. Admin → Configuration → Local plugins → "Pushover alerts" → Install, then restart.
-3. Configure (below).
+3. Configure (below). The page opens from Configuration → Local plugins, or from the "Pushover alerts" link in
+   the Configuration menu.
 
 Installing creates the `PushoverMessage` table, the schedule task "Pushover alerts", the settings with one log rule
 ("Errors") and the texts. Uninstalling removes all of them.
