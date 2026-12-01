@@ -1,0 +1,55 @@
+<Project Sdk="Microsoft.NET.Sdk" InitialTargets="CheckNopSrcDir" TreatAsLocalProperty="NopSrcDir">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <!--Author and licence: placeholders until publishing is decided-->
+    <Copyright>TBD</Copyright>
+    <Company>TBD</Company>
+    <Authors>TBD</Authors>
+    <Version>1.0.0</Version>
+    <RepositoryType>Git</RepositoryType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+  </PropertyGroup>
+
+  <!--The "src" folder of nopCommerce. The project does not depend on $(SolutionDir), so it also builds on its own:
+  1. -p:NopSrcDir=... when given;
+  2. the folder of the solution being built, when that solution is NopCommerce.sln;
+  3. the nearest folder above this project that contains NopCommerce.sln.-->
+  <PropertyGroup>
+    <NopSrcDir Condition="'$(NopSrcDir)' == '' And '$(SolutionDir)' != '' And Exists('$([MSBuild]::EnsureTrailingSlash($(SolutionDir)))NopCommerce.sln')">$(SolutionDir)</NopSrcDir>
+    <NopSrcDir Condition="'$(NopSrcDir)' == ''">$([MSBuild]::GetDirectoryNameOfFileAbove($(MSBuildProjectDirectory), 'NopCommerce.sln'))</NopSrcDir>
+    <NopSrcDir Condition="'$(NopSrcDir)' != ''">$([MSBuild]::EnsureTrailingSlash($(NopSrcDir)))</NopSrcDir>
+    <OutputPath>$(NopSrcDir)Presentation\Nop.Web\Plugins\Misc.Pushover</OutputPath>
+    <OutDir>$(OutputPath)</OutDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Remove="plugin.json;logo.*;Views\**" />
+    <Content Include="plugin.json;logo.*;Views\**\*.cshtml">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
+  <ItemGroup>
+    <!--Private="false": the shop already has Nop.Web and everything it references-->
+    <ProjectReference Include="$(NopSrcDir)Presentation\Nop.Web\Nop.Web.csproj" Private="false" />
+    <ClearPluginAssemblies Include="$(NopSrcDir)Build\ClearPluginAssemblies.proj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Nop.Plugin.Misc.Pushover.Tests" />
+  </ItemGroup>
+
+  <Target Name="CheckNopSrcDir">
+    <Error Condition="'$(NopSrcDir)' == '' Or !Exists('$(NopSrcDir)Presentation\Nop.Web\Nop.Web.csproj')" Text="nopCommerce source not found. Place this project below the 'src' folder of nopCommerce 5.00 (for example src/Plugins/Nop.Plugin.Misc.Pushover) or pass -p:NopSrcDir=&lt;path to src&gt;." />
+  </Target>
+
+  <!-- Runs after "Build". Skip it with -p:SkipClearPluginAssemblies=true -->
+  <Target Name="NopTarget" AfterTargets="Build" Condition="'$(SkipClearPluginAssemblies)' != 'true'">
+    <MSBuild Projects="@(ClearPluginAssemblies)" Properties="PluginPath=$(OutDir)" Targets="NopClear" />
+  </Target>
+
+</Project>

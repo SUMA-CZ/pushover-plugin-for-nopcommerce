@@ -1,0 +1,11 @@
+{
+  "Group": "Misc",
+  "FriendlyName": "Pushover alerts",
+  "SystemName": "Misc.Pushover",
+  "Version": "1.0.0",
+  "SupportedVersions": [ "5.00" ],
+  "Author": "TBD",
+  "DisplayOrder": 1,
+  "FileName": "Nop.Plugin.Misc.Pushover.dll",
+  "Description": "Sends Pushover alerts to the shop owner about orders, shipments, new customers and problems written to the system log"
+}

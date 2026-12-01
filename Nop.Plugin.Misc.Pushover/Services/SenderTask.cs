@@ -1,0 +1,313 @@
+using System.ComponentModel;
+using System.Globalization;
+using LinqToDB;
+using Nop.Core.Domain.Logging;
+using Nop.Data;
+using Nop.Plugin.Misc.Pushover.Domain;
+using Nop.Services.Configuration;
+using Nop.Services.Logging;
+using Nop.Services.ScheduleTasks;
+
+namespace Nop.Plugin.Misc.Pushover.Services;
+
+/// <summary>
+/// The sender (SND-1): purges the history, reads the system log, applies the flood guard and sends the outbox
+/// </summary>
+public class SenderTask : IScheduleTask
+{
+    private readonly AlertQueue _alertQueue;
+    private readonly AlertTexts _texts;
+    private readonly ILogger _logger;
+    private readonly IRepository<Log> _logRepository;
+    private readonly IRepository<PushoverMessage> _messageRepository;
+    private readonly ISettingService _settingService;
+    private readonly PushoverClient _client;
+
+    public SenderTask(AlertQueue alertQueue,
+        AlertTexts texts,
+        ILogger logger,
+        IRepository<Log> logRepository,
+        IRepository<PushoverMessage> messageRepository,
+        ISettingService settingService,
+        PushoverClient client)
+    {
+        _alertQueue = alertQueue;
+        _texts = texts;
+        _logger = logger;
+        _logRepository = logRepository;
+        _messageRepository = messageRepository;
+        _settingService = settingService;
+        _client = client;
+    }
+
+    public async Task ExecuteAsync()
+    {
+        var settings = await _settingService.LoadSettingAsync<PushoverSettings>();
+        var nowUtc = DateTime.UtcNow;
+        var changed = new List<string>();
+
+        await PurgeHistoryAsync(settings, nowUtc);
+        await ScanLogAsync(settings, nowUtc, changed);
+        if (settings.IsActive())
+            await SendQueuedAsync(settings, nowUtc, changed);
+
+        if (changed.Count > 0)
+        {
+            // only the state the sender owns is written, so a configuration saved meanwhile is kept
+            foreach (var name in changed.Distinct())
+            {
+                var property = typeof(PushoverSettings).GetProperty(name)!;
+                var value = TypeDescriptor.GetConverter(property.PropertyType).ConvertToInvariantString(property.GetValue(settings)) ?? string.Empty;
+                await _settingService.SetSettingAsync($"{nameof(PushoverSettings)}.{name}", value, 0, false);
+            }
+            await _settingService.ClearCacheAsync();
+        }
+    }
+
+    #region History (HIS-2)
+
+    private Task PurgeHistoryAsync(PushoverSettings settings, DateTime nowUtc)
+    {
+        var limit = nowUtc.AddDays(-Math.Max(settings.HistoryDays, 1));
+        return _messageRepository.DeleteAsync(m => m.CreatedOnUtc < limit);
+    }
+
+    #endregion
+
+    #region Log scan (LOG-1, LOG-8)
+
+    private async Task ScanLogAsync(PushoverSettings settings, DateTime nowUtc, List<string> changed)
+    {
+        var maxId = await _logRepository.Table.MaxAsync(l => (int?)l.Id) ?? 0;
+        var lastId = settings.LastLogId;
+
+        // the log was cleared and the ids started again
+        if (maxId < lastId)
+            lastId = 0;
+
+        var newLastId = maxId;
+        if (settings.IsActive() && maxId > lastId)
+        {
+            var cutoff = nowUtc.AddMinutes(-PushoverDefaults.BacklogLimitMinutes);
+            var rows = await _logRepository.Table
+                .Where(l => l.Id > lastId && l.Id <= maxId && l.CreatedOnUtc >= cutoff)
+                .OrderBy(l => l.Id)
+                .Take(PushoverDefaults.ScanBatchSize)
+                .Select(l => new { l.Id, l.LogLevelId, l.ShortMessage, l.CreatedOnUtc })
+                .ToListAsync();
+            if (rows.Count == PushoverDefaults.ScanBatchSize)
+                newLastId = rows[^1].Id;
+
+            var entries = rows.Select(r => new LogEntry(r.Id, (LogLevel)r.LogLevelId, r.ShortMessage,
+                DateTime.SpecifyKind(r.CreatedOnUtc, DateTimeKind.Utc)));
+            var matches = LogRules.Select(entries, settings.GetLogRules(), settings.SkipNotFoundErrors, nowUtc);
+            if (matches.Count > 0)
+            {
+                var store = await _texts.GetStoreAsync();
+                var messages = new List<PushoverMessage>();
+                foreach (var match in matches)
+                {
+                    var title = await _texts.GetAsync("LogAlert.Title", await _texts.GetEnumAsync(match.Entry.Level), store?.Name);
+                    messages.Add(AlertQueue.Create(MessageKind.Log, title, match.Entry.ShortMessage,
+                        AlertTexts.AdminUrl(store, $"Log/View/{match.Entry.Id}"), match.Rule.Priority, match.Rule.Sound, nowUtc));
+                }
+                await _alertQueue.QueueAsync(messages);
+            }
+        }
+
+        if (newLastId != settings.LastLogId)
+        {
+            settings.LastLogId = newLastId;
+            changed.Add(nameof(PushoverSettings.LastLogId));
+        }
+    }
+
+    #endregion
+
+    #region Sending (SND-2 to SND-5, FLD-1 to FLD-3)
+
+    private async Task SendQueuedAsync(PushoverSettings settings, DateTime nowUtc, List<string> changed)
+    {
+        var queued = await _messageRepository.Table
+            .Where(m => m.StatusId == (int)MessageStatus.Queued)
+            .OrderBy(m => m.Id)
+            .ToListAsync();
+        if (queued.Count == 0)
+            return;
+
+        // quota used up: no sending until Pushover's reset time (SND-4)
+        if (settings.PausedUntilUtc.HasValue)
+        {
+            var pausedUntil = DateTime.SpecifyKind(settings.PausedUntilUtc.Value, DateTimeKind.Utc);
+            if (pausedUntil > nowUtc)
+            {
+                var error = await _texts.GetAsync("Error.QuotaPaused", FormatUtc(pausedUntil));
+                foreach (var message in queued)
+                    MarkFailed(message, error);
+                await _messageRepository.UpdateAsync(queued, false);
+                return;
+            }
+
+            settings.PausedUntilUtc = null;
+            changed.Add(nameof(PushoverSettings.PausedUntilUtc));
+        }
+
+        var byId = queued.ToDictionary(m => m.Id);
+        var recentlySent = await GetRecentlySentAsync(settings, nowUtc);
+        var decision = FloodGuard.Decide(
+            queued.Select(m => new GuardItem(m.Id, m.Title, m.Text, m.Priority, m.CreatedOnUtc, m.Count)),
+            recentlySent, settings.PushesPerRun);
+
+        var repeatError = await _texts.GetAsync("Suppressed.Repeat");
+        foreach (var id in decision.SuppressedAsRepeat)
+            MarkSuppressed(byId[id], repeatError);
+        var capError = await _texts.GetAsync("Suppressed.Cap");
+        foreach (var id in decision.SuppressedByCap)
+            MarkSuppressed(byId[id], capError);
+
+        // merged rows live on as the count of the row that is sent (FLD-1)
+        var merged = decision.Send.SelectMany(s => s.MergedIds).Select(id => byId[id]).ToList();
+        foreach (var send in decision.Send)
+        {
+            byId[send.Id].Count = send.Count;
+            byId[send.Id].Priority = send.Priority;
+        }
+
+        var toSend = decision.Send.Select(s => byId[s.Id]).ToList();
+        if (decision.CapSuppressedCount > 0)
+        {
+            var store = await _texts.GetStoreAsync();
+            var summary = AlertQueue.Create(MessageKind.Summary, store?.Name,
+                await _texts.GetAsync("Summary.Text", decision.CapSuppressedCount),
+                AlertTexts.AdminUrl(store, "Pushover/Configure"), (AlertPriority)decision.SummaryPriority, null, nowUtc);
+            await _alertQueue.QueueAsync([summary]);
+            toSend.Add(summary);
+        }
+
+        var failures = new List<string>();
+        string quotaNote = null;
+        for (var i = 0; i < toSend.Count; i++)
+        {
+            var message = toSend[i];
+            var result = await _client.SendAsync(new PushoverRequest(settings.AppToken, settings.UserKey, message.Title,
+                await MessageTextAsync(message), message.Url, message.Priority, message.Sound));
+
+            UpdateQuota(settings, result, changed);
+            ApplyResult(message, result, DateTime.UtcNow);
+            if (result.Outcome != SendOutcome.Sent)
+                failures.Add(result.Error);
+
+            if (result.Outcome == SendOutcome.QuotaExceeded)
+            {
+                var pausedUntil = result.QuotaResetUtc is { } reset && reset > nowUtc
+                    ? reset
+                    : nowUtc.AddHours(PushoverDefaults.QuotaPauseFallbackHours);
+                settings.PausedUntilUtc = pausedUntil;
+                changed.Add(nameof(PushoverSettings.PausedUntilUtc));
+
+                quotaNote = await _texts.GetAsync("Error.QuotaPaused", FormatUtc(pausedUntil));
+                foreach (var rest in toSend.Skip(i + 1))
+                    MarkFailed(rest, quotaNote);
+                break;
+            }
+        }
+
+        await _messageRepository.UpdateAsync(queued.Where(m => !merged.Contains(m)).Concat(toSend.Where(m => !byId.ContainsKey(m.Id))).ToList(), false);
+        if (merged.Count > 0)
+            await _messageRepository.DeleteAsync(merged, false);
+
+        if (failures.Count > 0)
+        {
+            settings.LastError = failures[^1];
+            settings.LastErrorOnUtc = DateTime.UtcNow;
+            changed.Add(nameof(PushoverSettings.LastError));
+            changed.Add(nameof(PushoverSettings.LastErrorOnUtc));
+
+            // one entry per run at most; its prefix keeps it from becoming an alert (SND-5, LOG-7)
+            var text = quotaNote ?? failures[^1];
+            await _logger.WarningAsync($"{PushoverDefaults.LogPrefix} {failures.Count} alert(s) could not be sent: {text}");
+        }
+    }
+
+    private async Task<ISet<(string, string)>> GetRecentlySentAsync(PushoverSettings settings, DateTime nowUtc)
+    {
+        var set = new HashSet<(string, string)>();
+        if (settings.RepeatWindowMinutes <= 0)
+            return set;
+
+        var since = nowUtc.AddMinutes(-settings.RepeatWindowMinutes);
+        var sent = await _messageRepository.Table
+            .Where(m => m.StatusId == (int)MessageStatus.Sent && m.SentOnUtc >= since)
+            .Select(m => new { m.Title, m.Text })
+            .ToListAsync();
+        foreach (var m in sent)
+            set.Add((m.Title ?? string.Empty, m.Text ?? string.Empty));
+        return set;
+    }
+
+    private async Task<string> MessageTextAsync(PushoverMessage message) =>
+        message.Count > 1 ? await _texts.GetAsync("Alert.WithCount", message.Text, message.Count) : message.Text;
+
+    private static void UpdateQuota(PushoverSettings settings, SendResult result, List<string> changed)
+    {
+        if (result.QuotaRemaining.HasValue && result.QuotaRemaining != settings.QuotaRemaining)
+        {
+            settings.QuotaRemaining = result.QuotaRemaining;
+            changed.Add(nameof(PushoverSettings.QuotaRemaining));
+        }
+        if (result.QuotaLimit.HasValue && result.QuotaLimit != settings.QuotaLimit)
+        {
+            settings.QuotaLimit = result.QuotaLimit;
+            changed.Add(nameof(PushoverSettings.QuotaLimit));
+        }
+        if (result.QuotaResetUtc.HasValue && result.QuotaResetUtc != settings.QuotaResetUtc)
+        {
+            settings.QuotaResetUtc = result.QuotaResetUtc;
+            changed.Add(nameof(PushoverSettings.QuotaResetUtc));
+        }
+    }
+
+    /// <summary>
+    /// What one Pushover answer does to the message (SND-2 to SND-4)
+    /// </summary>
+    public static void ApplyResult(PushoverMessage message, SendResult result, DateTime nowUtc)
+    {
+        message.Attempts++;
+        switch (result.Outcome)
+        {
+            case SendOutcome.Sent:
+                message.Status = MessageStatus.Sent;
+                message.SentOnUtc = nowUtc;
+                message.Error = null;
+                break;
+
+            case SendOutcome.RetryLater:
+                message.Error = Cut(result.Error);
+                if (message.Attempts >= PushoverDefaults.MaxAttempts)
+                    message.Status = MessageStatus.Failed;
+                break;
+
+            default:
+                MarkFailed(message, result.Error);
+                break;
+        }
+    }
+
+    private static void MarkFailed(PushoverMessage message, string error)
+    {
+        message.Status = MessageStatus.Failed;
+        message.Error = Cut(error);
+    }
+
+    private static void MarkSuppressed(PushoverMessage message, string reason)
+    {
+        message.Status = MessageStatus.Suppressed;
+        message.Error = Cut(reason);
+    }
+
+    private static string Cut(string text) => TextLimits.Cut(text, 1000);
+
+    private static string FormatUtc(DateTime utc) => utc.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+
+    #endregion
+}
