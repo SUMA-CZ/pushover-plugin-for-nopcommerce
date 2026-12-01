@@ -42,6 +42,19 @@ public class SenderTask : IScheduleTask
 
     public async Task ExecuteAsync()
     {
+        try
+        {
+            await RunAsync();
+        }
+        catch (Exception exception)
+        {
+            // logged here with the plugin's prefix: nopCommerce's own "task failed" entry would become an alert (LOG-7)
+            await _logger.ErrorAsync($"{PushoverDefaults.LogPrefix} The sender failed: {exception.Message}", exception);
+        }
+    }
+
+    private async Task RunAsync()
+    {
         var settings = await _settingService.LoadSettingAsync<PushoverSettings>();
         var nowUtc = DateTime.UtcNow;
         var changed = new List<string>();
