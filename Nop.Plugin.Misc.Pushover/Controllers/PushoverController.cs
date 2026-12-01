@@ -1,3 +1,4 @@
+using LinqToDB;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
 using Nop.Core.Domain.Logging;
@@ -157,49 +158,39 @@ public class PushoverController : BasePluginController
     /// <summary>
     /// SET-2: sends at once with the values in the form, not through the outbox; nothing is saved
     /// </summary>
-    [HttpPost, ActionName("Configure"), FormValueRequired("test")]
+    [HttpPost]
     [CheckPermission(StandardPermission.Configuration.MANAGE_PLUGINS)]
-    public async Task<IActionResult> Test(ConfigurationModel model)
+    public async Task<IActionResult> SendTest(TestModel model)
     {
-        var settings = await _settingService.LoadSettingAsync<PushoverSettings>();
-        model.LogRules ??= [];
-        model.EventAlerts ??= [];
-        ModelState.Clear();
-
         if (string.IsNullOrWhiteSpace(model.AppToken) || string.IsNullOrWhiteSpace(model.UserKey))
-            _notificationService.ErrorNotification(await _localizationService.GetResourceAsync("Plugins.Misc.Pushover.Test.MissingKeys"));
-        else
+            return Json(new { success = false, message = await _localizationService.GetResourceAsync("Plugins.Misc.Pushover.Test.MissingKeys") });
+
+        var settings = await _settingService.LoadSettingAsync<PushoverSettings>();
+        var store = await _texts.GetStoreAsync();
+        var message = AlertQueue.Create(MessageKind.Test, store?.Name,
+            await _texts.GetAsync("Test.Text", store?.Name), AlertTexts.AdminUrl(store, "Pushover/Configure"),
+            AlertPriority.Normal, null, DateTime.UtcNow);
+
+        var result = await _client.SendAsync(new PushoverRequest(model.AppToken.Trim(), model.UserKey.Trim(), message.Title, message.Text, message.Url));
+        SenderTask.ApplyResult(message, result, DateTime.UtcNow);
+        if (message.Status == MessageStatus.Queued)
+            message.Status = MessageStatus.Failed;
+        await _messageRepository.InsertAsync(message, false);
+
+        if (result.QuotaRemaining.HasValue)
         {
-            var store = await _texts.GetStoreAsync();
-            var message = AlertQueue.Create(MessageKind.Test, store?.Name,
-                await _texts.GetAsync("Test.Text", store?.Name), AlertTexts.AdminUrl(store, "Pushover/Configure"),
-                AlertPriority.Normal, null, DateTime.UtcNow);
-
-            var result = await _client.SendAsync(new PushoverRequest(model.AppToken, model.UserKey, message.Title, message.Text, message.Url));
-            SenderTask.ApplyResult(message, result, DateTime.UtcNow);
-            if (message.Status == MessageStatus.Queued)
-                message.Status = MessageStatus.Failed;
-            await _messageRepository.InsertAsync(message, false);
-
-            if (result.QuotaRemaining.HasValue)
-            {
-                settings.QuotaRemaining = result.QuotaRemaining;
-                settings.QuotaLimit = result.QuotaLimit;
-                settings.QuotaResetUtc = result.QuotaResetUtc;
-                await _settingService.SaveSettingAsync(settings, s => s.QuotaRemaining, clearCache: false);
-                await _settingService.SaveSettingAsync(settings, s => s.QuotaLimit, clearCache: false);
-                await _settingService.SaveSettingAsync(settings, s => s.QuotaResetUtc, clearCache: false);
-                await _settingService.ClearCacheAsync();
-            }
-
-            if (result.Outcome == SendOutcome.Sent)
-                _notificationService.SuccessNotification(await _localizationService.GetResourceAsync("Plugins.Misc.Pushover.Test.Sent"));
-            else
-                _notificationService.ErrorNotification(string.Format(await _localizationService.GetResourceAsync("Plugins.Misc.Pushover.Test.Failed"), result.Error));
+            settings.QuotaRemaining = result.QuotaRemaining;
+            settings.QuotaLimit = result.QuotaLimit;
+            settings.QuotaResetUtc = result.QuotaResetUtc;
+            await _settingService.SaveSettingAsync(settings, s => s.QuotaRemaining, clearCache: false);
+            await _settingService.SaveSettingAsync(settings, s => s.QuotaLimit, clearCache: false);
+            await _settingService.SaveSettingAsync(settings, s => s.QuotaResetUtc, clearCache: false);
+            await _settingService.ClearCacheAsync();
         }
 
-        await PrepareModelAsync(model, settings, model.AppToken);
-        return View(ViewPath, model);
+        return result.Outcome == SendOutcome.Sent
+            ? Json(new { success = true, message = await _localizationService.GetResourceAsync("Plugins.Misc.Pushover.Test.Sent") })
+            : Json(new { success = false, message = string.Format(await _localizationService.GetResourceAsync("Plugins.Misc.Pushover.Test.Failed"), result.Error) });
     }
 
     #endregion
@@ -210,17 +201,24 @@ public class PushoverController : BasePluginController
     [CheckPermission(StandardPermission.Configuration.MANAGE_PLUGINS)]
     public async Task<IActionResult> History(HistorySearchModel searchModel)
     {
-        var page = await _messageRepository.GetAllPagedAsync(query => query.OrderByDescending(m => m.Id),
-            searchModel.Page - 1, searchModel.PageSize);
+        var page = await _messageRepository.GetAllPagedAsync(query =>
+        {
+            if (searchModel.SearchStatusId >= 0)
+                query = query.Where(m => m.StatusId == searchModel.SearchStatusId);
+            return query.OrderByDescending(m => m.Id);
+        }, searchModel.Page - 1, searchModel.PageSize);
 
         var model = await new HistoryListModel().PrepareToGridAsync(searchModel, page, () => page.SelectAwait(async m => new HistoryModel
         {
             Id = m.Id,
-            CreatedOn = await _dateTimeHelper.ConvertToUserTimeAsync(m.CreatedOnUtc, DateTimeKind.Utc),
+            CreatedOn = await UserTimeAsync(m.CreatedOnUtc),
             Kind = await _localizationService.GetLocalizedEnumAsync(m.Kind),
             Title = m.Title,
             Text = m.Text,
+            Url = m.Url,
+            PriorityId = m.Priority,
             Priority = await _localizationService.GetLocalizedEnumAsync((AlertPriority)m.Priority),
+            StatusId = m.StatusId,
             Status = await _localizationService.GetLocalizedEnumAsync(m.Status),
             Attempts = m.Attempts,
             Count = m.Count,
@@ -269,17 +267,34 @@ public class PushoverController : BasePluginController
     private async Task PrepareModelAsync(ConfigurationModel model, PushoverSettings settings, string token)
     {
         // state, shown only (SET-4)
-        model.LastError = string.IsNullOrEmpty(settings.LastError)
-            ? await _localizationService.GetResourceAsync("Plugins.Misc.Pushover.LastError.None")
-            : string.Format(await _localizationService.GetResourceAsync("Plugins.Misc.Pushover.LastError.Value"),
-                settings.LastError, await UserTimeAsync(settings.LastErrorOnUtc));
+        var now = DateTime.UtcNow;
+        var status = model.Status;
+        status.State = !settings.Enabled ? PluginState.Off
+            : !settings.IsActive() ? PluginState.MissingKeys
+            : settings.PausedUntilUtc.HasValue && DateTime.SpecifyKind(settings.PausedUntilUtc.Value, DateTimeKind.Utc) > now ? PluginState.Paused
+            : PluginState.Active;
+        status.PausedUntil = await UserTimeAsync(settings.PausedUntilUtc);
+        status.QuotaRemaining = settings.QuotaRemaining;
+        status.QuotaLimit = settings.QuotaLimit;
+        status.QuotaReset = await UserTimeAsync(settings.QuotaResetUtc);
+        status.LastError = settings.LastError;
+        status.LastErrorOn = await UserTimeAsync(settings.LastErrorOnUtc);
 
-        model.Quota = settings.QuotaRemaining.HasValue
-            ? string.Format(await _localizationService.GetResourceAsync("Plugins.Misc.Pushover.Quota.Value"),
-                settings.QuotaRemaining, settings.QuotaLimit?.ToString() ?? "?", await UserTimeAsync(settings.QuotaResetUtc))
-            : await _localizationService.GetResourceAsync("Plugins.Misc.Pushover.Quota.Unknown");
-        if (settings.PausedUntilUtc.HasValue && DateTime.SpecifyKind(settings.PausedUntilUtc.Value, DateTimeKind.Utc) > DateTime.UtcNow)
-            model.Quota += " — " + string.Format(await _localizationService.GetResourceAsync("Plugins.Misc.Pushover.Quota.Paused"), await UserTimeAsync(settings.PausedUntilUtc));
+        var since = now.AddHours(-24);
+        var counts = await _messageRepository.Table
+            .Where(m => m.CreatedOnUtc >= since)
+            .GroupBy(m => m.StatusId)
+            .Select(g => new { StatusId = g.Key, Count = g.Count() })
+            .ToListAsync();
+        int Count(MessageStatus s) => counts.FirstOrDefault(c => c.StatusId == (int)s)?.Count ?? 0;
+        status.Sent = Count(MessageStatus.Sent);
+        status.Failed = Count(MessageStatus.Failed);
+        status.Suppressed = Count(MessageStatus.Suppressed);
+        status.Queued = Count(MessageStatus.Queued);
+
+        model.AvailableStatuses = [new SelectListItem(await _localizationService.GetResourceAsync("Plugins.Misc.Pushover.History.AllStatuses"), "-1")];
+        foreach (var s in Enum.GetValues<MessageStatus>())
+            model.AvailableStatuses.Add(new SelectListItem(await _localizationService.GetLocalizedEnumAsync(s), ((int)s).ToString()));
 
         // event alert names, in the fixed order
         var posted = model.EventAlerts;

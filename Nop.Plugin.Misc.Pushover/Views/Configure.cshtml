@@ -1,253 +1,509 @@
+@using Nop.Core
+@using Nop.Plugin.Misc.Pushover
+@using Nop.Services.Common
 @using Nop.Web.Framework.Models.DataTables
+@inject IGenericAttributeService genericAttributeService
+@inject IWorkContext workContext
+@inject INopHtmlHelper NopHtml
 @model ConfigurationModel
 @{
-    Layout = "_ConfigurePlugin";
+    Layout = "_AdminLayout";
+    ViewBag.PageTitle = T("Admin.Configuration.Plugins.Misc.Configure").Text + " - " + T("Plugins.Misc.Pushover.Title").Text;
+    NopHtml.SetActiveMenuItemSystemName("Local plugins");
+
+    var customer = await workContext.GetCurrentCustomerAsync();
+    async Task<bool> Hidden(string name) => await genericAttributeService.GetAttributeAsync<bool>(customer, name);
+    const string hideStatus = "PushoverPage.HideStatusBlock";
+    const string hideConnection = "PushoverPage.HideConnectionBlock";
+    const string hideAlerts = "PushoverPage.HideAlertsBlock";
+    const string hideRules = "PushoverPage.HideRulesBlock";
+    const string hideLimits = "PushoverPage.HideLimitsBlock";
+    const string hideHistory = "PushoverPage.HideHistoryBlock";
+
+    var s = Model.Status;
+    var hasKeys = !string.IsNullOrWhiteSpace(Model.AppToken) && !string.IsNullOrWhiteSpace(Model.UserKey);
+    var (stateIcon, stateTitle, stateText) = s.State switch
+    {
+        PluginState.Active => ("text-success", T("Plugins.Misc.Pushover.Status.Active").Text, T("Plugins.Misc.Pushover.Status.Active.Text").Text),
+        PluginState.Off => ("text-secondary", T("Plugins.Misc.Pushover.Status.Off").Text, T("Plugins.Misc.Pushover.Status.Off.Text").Text),
+        PluginState.MissingKeys => ("text-warning", T("Plugins.Misc.Pushover.Status.MissingKeys").Text, T("Plugins.Misc.Pushover.Status.MissingKeys.Text").Text),
+        _ => ("text-danger", T("Plugins.Misc.Pushover.Status.Paused").Text, T("Plugins.Misc.Pushover.Status.Paused.Text", s.PausedUntil).Text)
+    };
 }
 
+<style>
+    #pushover-form table.pushover-table td, #pushover-form table.pushover-table th { vertical-align: middle; }
+    #pushover-form table.pushover-table th { border-top: 0; font-weight: 600; white-space: nowrap; }
+    #pushover-form tr.pushover-off > td:not(.pushover-keep) { opacity: .5; }
+    #pushover-form .pushover-order { width: 2.2rem; color: #6c757d; font-weight: 600; }
+    #pushover-form .pushover-actions { white-space: nowrap; text-align: right; }
+    #pushover-form .pushover-actions .btn { padding: .2rem .45rem; }
+    #pushover-form .pushover-rule-muted .pushover-rule-priority { color: #6c757d; }
+    #pushover-form .pushover-help { color: #6c757d; font-size: .85rem; margin-top: .25rem; }
+    #pushover-form .callout ol { margin: .5rem 0 0; padding-left: 1.2rem; }
+    #pushover-form .callout ol li { margin-bottom: .25rem; }
+    #pushover-form .pushover-status .form-text-row i { width: 1.1rem; text-align: center; margin-right: .4rem; font-size: .85rem; }
+    #pushover-form .pushover-status .form-group { margin-bottom: .25rem; }
+    #pushover-form .pushover-switch-lg { transform: scale(1.35); transform-origin: left center; margin-top: .35rem; }
+    #pushover-test-result { margin-left: .75rem; }
+    #pushover-unsaved { display: none; margin-right: .5rem; vertical-align: middle; }
+    #pushover-history-grid td { vertical-align: top; }
+</style>
+
 <form asp-controller="Pushover" asp-action="Configure" method="post" id="pushover-form">
-    <div asp-validation-summary="ModelOnly" class="text-danger"></div>
-    <div class="cards-group">
-
-        @* Connection *@
-        <div class="card card-default">
-            <div class="card-header">@T("Plugins.Misc.Pushover.Connection")</div>
-            <div class="card-body">
-                <div class="form-group row">
-                    <div class="col-md-3"><nop-label asp-for="AppToken" /></div>
-                    <div class="col-md-9"><nop-editor asp-for="AppToken" /></div>
-                </div>
-                <div class="form-group row">
-                    <div class="col-md-3"><nop-label asp-for="UserKey" /></div>
-                    <div class="col-md-9"><nop-editor asp-for="UserKey" /></div>
-                </div>
-                <div class="form-group row">
-                    <div class="col-md-3"><nop-label asp-for="Enabled" /></div>
-                    <div class="col-md-9"><nop-editor asp-for="Enabled" /></div>
-                </div>
-                <div class="form-group row">
-                    <div class="col-md-9 offset-md-3">
-                        <button type="submit" name="test" class="btn btn-default" title="@T("Plugins.Misc.Pushover.Test.Hint")">@T("Plugins.Misc.Pushover.Test")</button>
-                    </div>
-                </div>
-                <div class="form-group row">
-                    <div class="col-md-3"><nop-label asp-for="LastError" /></div>
-                    <div class="col-md-9"><div class="form-text-row">@Model.LastError</div></div>
-                </div>
-                <div class="form-group row">
-                    <div class="col-md-3"><nop-label asp-for="Quota" /></div>
-                    <div class="col-md-9"><div class="form-text-row">@Model.Quota</div></div>
-                </div>
-            </div>
-        </div>
-
-        @* Alerts *@
-        <div class="card card-default">
-            <div class="card-header">@T("Plugins.Misc.Pushover.Alerts")</div>
-            <div class="card-body">
-                <div class="form-group row">
-                    <div class="col-md-3"><nop-label asp-for="IncludeCustomerName" /></div>
-                    <div class="col-md-9"><nop-editor asp-for="IncludeCustomerName" /></div>
-                </div>
-                <div class="form-group row">
-                    <div class="col-md-3"><nop-label asp-for="PushesPerRun" /></div>
-                    <div class="col-md-9"><nop-editor asp-for="PushesPerRun" /><span asp-validation-for="PushesPerRun"></span></div>
-                </div>
-                <div class="form-group row">
-                    <div class="col-md-3"><nop-label asp-for="RepeatWindowMinutes" /></div>
-                    <div class="col-md-9"><nop-editor asp-for="RepeatWindowMinutes" /><span asp-validation-for="RepeatWindowMinutes"></span></div>
-                </div>
-                <div class="form-group row">
-                    <div class="col-md-3"><nop-label asp-for="HistoryDays" /></div>
-                    <div class="col-md-9"><nop-editor asp-for="HistoryDays" /><span asp-validation-for="HistoryDays"></span></div>
-                </div>
-
-                @if (!string.IsNullOrEmpty(Model.SoundsError))
-                {
-                    <p class="text-warning">@Model.SoundsError</p>
-                }
-                <table class="table table-bordered table-sm">
-                    <thead>
-                        <tr>
-                            <th>@T("Plugins.Misc.Pushover.EventAlerts.Alert")</th>
-                            <th>@T("Plugins.Misc.Pushover.EventAlerts.Enabled")</th>
-                            <th>@T("Plugins.Misc.Pushover.EventAlerts.Priority")</th>
-                            <th>@T("Plugins.Misc.Pushover.EventAlerts.Sound")</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @for (var i = 0; i < Model.EventAlerts.Count; i++)
-                        {
-                            var alert = Model.EventAlerts[i];
-                            <tr>
-                                <td>
-                                    @alert.Name
-                                    <input type="hidden" name="EventAlerts[@i].Type" value="@alert.Type" />
-                                </td>
-                                <td>
-                                    <input type="checkbox" name="EventAlerts[@i].Enabled" value="true" checked="@alert.Enabled" />
-                                    <input type="hidden" name="EventAlerts[@i].Enabled" value="false" />
-                                </td>
-                                <td>
-                                    <select name="EventAlerts[@i].Priority" class="form-control">
-                                        @foreach (var o in Model.AvailableEventPriorities)
-                                        {
-                                            <option value="@o.Value" selected="@(o.Value == alert.Priority.ToString())">@o.Text</option>
-                                        }
-                                    </select>
-                                </td>
-                                <td>
-                                    <select name="EventAlerts[@i].Sound" class="form-control">
-                                        @foreach (var o in Model.AvailableSounds)
-                                        {
-                                            <option value="@o.Value" selected="@(o.Value == (alert.Sound ?? string.Empty))">@o.Text</option>
-                                        }
-                                    </select>
-                                </td>
-                            </tr>
-                        }
-                    </tbody>
-                </table>
-                <p class="text-muted">@T("Plugins.Misc.Pushover.Sound.Note")</p>
-            </div>
-        </div>
-
-        @* Log rules *@
-        <div class="card card-default">
-            <div class="card-header">@T("Plugins.Misc.Pushover.LogRules")</div>
-            <div class="card-body">
-                <div class="form-group row">
-                    <div class="col-md-3"><nop-label asp-for="SkipNotFoundErrors" /></div>
-                    <div class="col-md-9"><nop-editor asp-for="SkipNotFoundErrors" /></div>
-                </div>
-                <p>@T("Plugins.Misc.Pushover.LogRules.Info")</p>
-                <table class="table table-bordered table-sm" id="pushover-rules">
-                    <thead>
-                        <tr>
-                            <th>@T("Plugins.Misc.Pushover.LogRules.Name")</th>
-                            <th>@T("Plugins.Misc.Pushover.LogRules.MinLevel")</th>
-                            <th>@T("Plugins.Misc.Pushover.LogRules.Contains")</th>
-                            <th>@T("Plugins.Misc.Pushover.LogRules.Priority")</th>
-                            <th>@T("Plugins.Misc.Pushover.LogRules.Sound")</th>
-                            <th>@T("Plugins.Misc.Pushover.LogRules.Enabled")</th>
-                            <th></th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @for (var i = 0; i < Model.LogRules.Count; i++)
-                        {
-                            @RuleRow(i.ToString(), Model.LogRules[i])
-                        }
-                    </tbody>
-                </table>
-                <p id="pushover-no-rules" class="text-muted" style="@(Model.LogRules.Count > 0 ? "display:none" : "")">@T("Plugins.Misc.Pushover.LogRules.None")</p>
-                <p>
-                    <button type="button" class="btn btn-default pushover-add-rule" data-name="" data-contains="">@T("Plugins.Misc.Pushover.LogRules.Add")</button>
-                    @foreach (var preset in Model.AvailablePresets)
-                    {
-                        <button type="button" class="btn btn-default pushover-add-rule" data-name="@preset.Name" data-contains="@preset.Prefix">@preset.Label</button>
-                    }
-                </p>
-                <p class="text-muted">@T("Plugins.Misc.Pushover.Sound.Note")</p>
-            </div>
-            <div class="card-footer">
-                <button type="submit" name="save" class="btn btn-primary">@T("Admin.Common.Save")</button>
-            </div>
+    <div class="content-header clearfix">
+        <h1 class="float-left">
+            @T("Admin.Configuration.Plugins.Misc.Configure") - @T("Plugins.Misc.Pushover.Title")
+            <small>
+                <i class="fas fa-arrow-circle-left"></i>
+                <a asp-action="List" asp-controller="Plugin">@T("Admin.Configuration.Plugins.Misc.BackToList")</a>
+            </small>
+        </h1>
+        <div class="float-right">
+            <span id="pushover-unsaved" class="badge badge-warning">@T("Plugins.Misc.Pushover.Unsaved")</span>
+            <button type="submit" name="save" class="btn btn-primary">
+                <i class="far fa-floppy-disk"></i>
+                @T("Admin.Common.Save")
+            </button>
         </div>
     </div>
+
+    <section class="content">
+        <div class="container-fluid">
+            <div class="form-horizontal">
+                <div asp-validation-summary="ModelOnly" class="text-danger"></div>
+
+                <nop-cards id="pushover-cards">
+
+                    @* status (SET-4), shown only *@
+                    <nop-card asp-name="pushover-status" asp-icon="fas fa-signal" asp-title="@T("Plugins.Misc.Pushover.Status")" asp-hide-block-attribute-name="@hideStatus" asp-hide="@(await Hidden(hideStatus))" asp-advanced="false">
+                        <div class="card-body pushover-status">
+                            <div class="form-group row">
+                                <div class="col-md-3"><div class="label-wrapper"><label class="col-form-label">@T("Plugins.Misc.Pushover.Status")</label></div></div>
+                                <div class="col-md-9"><div class="form-text-row"><i class="fas fa-circle @stateIcon"></i>@stateTitle <span class="text-muted">· @stateText</span></div></div>
+                            </div>
+                            <div class="form-group row">
+                                <div class="col-md-3"><div class="label-wrapper"><label class="col-form-label">@T("Plugins.Misc.Pushover.Quota")</label></div></div>
+                                <div class="col-md-9"><div class="form-text-row"><i class="far fa-envelope text-muted"></i>@if (s.QuotaRemaining.HasValue)
+                                    {
+                                        @T("Plugins.Misc.Pushover.Quota.Value", s.QuotaRemaining.Value.ToString("N0"), s.QuotaLimit?.ToString("N0") ?? "?") <span class="text-muted">· @T("Plugins.Misc.Pushover.Quota.Resets", s.QuotaReset)</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-muted">@T("Plugins.Misc.Pushover.Quota.Unknown")</span>
+                                    }</div></div>
+                            </div>
+                            <div class="form-group row">
+                                <div class="col-md-3"><div class="label-wrapper"><label class="col-form-label">@T("Plugins.Misc.Pushover.Last24h")</label></div></div>
+                                <div class="col-md-9"><div class="form-text-row"><i class="far fa-paper-plane text-muted"></i>@T("Plugins.Misc.Pushover.Last24h.Sent", s.Sent) <span class="@(s.Failed > 0 ? "text-danger" : "text-muted")">· @T("Plugins.Misc.Pushover.Last24h.Details", s.Failed, s.Suppressed, s.Queued)</span></div></div>
+                            </div>
+                            <div class="form-group row">
+                                <div class="col-md-3"><div class="label-wrapper"><label class="col-form-label">@T("Plugins.Misc.Pushover.LastError")</label></div></div>
+                                <div class="col-md-9"><div class="form-text-row">@if (string.IsNullOrEmpty(s.LastError))
+                                    {
+                                        <i class="far fa-circle-check text-success"></i>@T("Plugins.Misc.Pushover.LastError.None")
+                                    }
+                                    else
+                                    {
+                                        <i class="fas fa-triangle-exclamation text-danger"></i>@s.LastError <span class="text-muted">· @s.LastErrorOn</span>
+                                    }</div></div>
+                            </div>
+                        </div>
+                    </nop-card>
+
+                    @* connection (SET-1, SET-2) *@
+                    <nop-card asp-name="pushover-connection" asp-icon="fas fa-plug" asp-title="@T("Plugins.Misc.Pushover.Connection")" asp-hide-block-attribute-name="@hideConnection" asp-hide="@(hasKeys && await Hidden(hideConnection))" asp-advanced="false">
+                        <div class="card-body">
+                            @if (!hasKeys)
+                            {
+                                <div class="callout callout-info">
+                                    <h5>@T("Plugins.Misc.Pushover.Setup.Title")</h5>
+                                    <ol>
+                                        <li>@Html.Raw(T("Plugins.Misc.Pushover.Setup.Step1").Text)</li>
+                                        <li>@Html.Raw(T("Plugins.Misc.Pushover.Setup.Step2").Text)</li>
+                                        <li>@Html.Raw(T("Plugins.Misc.Pushover.Setup.Step3").Text)</li>
+                                    </ol>
+                                </div>
+                            }
+                            <div class="form-group row">
+                                <div class="col-md-3"><nop-label asp-for="Enabled" /></div>
+                                <div class="col-md-9"><div class="pushover-switch-lg">@Switch(nameof(Model.Enabled), Model.Enabled)</div></div>
+                            </div>
+                            <div class="form-group row">
+                                <div class="col-md-3"><nop-label asp-for="AppToken" /></div>
+                                <div class="col-md-9">@SecretInput(nameof(Model.AppToken), Model.AppToken)</div>
+                            </div>
+                            <div class="form-group row">
+                                <div class="col-md-3"><nop-label asp-for="UserKey" /></div>
+                                <div class="col-md-9">@SecretInput(nameof(Model.UserKey), Model.UserKey)</div>
+                            </div>
+                            <div class="form-group row">
+                                <div class="col-md-9 offset-md-3">
+                                    <button type="button" id="pushover-test" class="btn btn-info" title="@T("Plugins.Misc.Pushover.Test.Hint")">
+                                        <i class="far fa-paper-plane"></i> @T("Plugins.Misc.Pushover.Test")
+                                    </button>
+                                    <span id="pushover-test-result"></span>
+                                </div>
+                            </div>
+                        </div>
+                    </nop-card>
+
+                    @* order and customer alerts (EVT-1 to EVT-6) *@
+                    <nop-card asp-name="pushover-alerts" asp-icon="fas fa-bell" asp-title="@T("Plugins.Misc.Pushover.Alerts")" asp-hide-block-attribute-name="@hideAlerts" asp-hide="@(await Hidden(hideAlerts))" asp-advanced="false">
+                        <div class="card-body">
+                            @if (!string.IsNullOrEmpty(Model.SoundsError))
+                            {
+                                <div class="alert alert-warning">@Model.SoundsError</div>
+                            }
+                            <table class="table table-hover pushover-table">
+                                <thead>
+                                    <tr>
+                                        <th style="width:4rem"></th>
+                                        <th>@T("Plugins.Misc.Pushover.EventAlerts.Alert")</th>
+                                        <th style="width:16rem">@T("Plugins.Misc.Pushover.EventAlerts.Priority")</th>
+                                        <th style="width:12rem">@T("Plugins.Misc.Pushover.EventAlerts.Sound")</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @for (var i = 0; i < Model.EventAlerts.Count; i++)
+                                    {
+                                        var alert = Model.EventAlerts[i];
+                                        <tr class="pushover-toggle-row @(alert.Enabled ? "" : "pushover-off")">
+                                            <td class="pushover-keep">
+                                                <input type="hidden" name="EventAlerts[@i].Type" value="@alert.Type" />
+                                                @Switch($"EventAlerts[{i}].Enabled", alert.Enabled, "pushover-row-switch")
+                                            </td>
+                                            <td>
+                                                @alert.Name
+                                            </td>
+                                            <td>@Select($"EventAlerts[{i}].Priority", Model.AvailableEventPriorities, alert.Priority.ToString(), "pushover-priority")</td>
+                                            <td>@Select($"EventAlerts[{i}].Sound", Model.AvailableSounds, alert.Sound ?? string.Empty, "pushover-sound")</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                            <div class="form-group row mt-3 mb-0">
+                                <div class="col-md-3"><nop-label asp-for="IncludeCustomerName" /></div>
+                                <div class="col-md-9">@Switch(nameof(Model.IncludeCustomerName), Model.IncludeCustomerName)</div>
+                            </div>
+                        </div>
+                    </nop-card>
+
+                    @* log rules (LOG-1 to LOG-9) *@
+                    <nop-card asp-name="pushover-rules" asp-icon="fas fa-file-lines" asp-title="@T("Plugins.Misc.Pushover.LogRules")" asp-hide-block-attribute-name="@hideRules" asp-hide="@(await Hidden(hideRules))" asp-advanced="false">
+                        <div class="card-body">
+                            <p class="text-muted">
+                                @T("Plugins.Misc.Pushover.LogRules.Info")
+                                <a href="#pushover-rules-details" data-toggle="collapse">@T("Plugins.Misc.Pushover.LogRules.More") <i class="fas fa-angle-down"></i></a>
+                            </p>
+                            <div id="pushover-rules-details" class="collapse">
+                                <p class="text-muted">@T("Plugins.Misc.Pushover.LogRules.Details")</p>
+                            </div>
+
+                            <table class="table table-hover pushover-table" id="pushover-rules-table">
+                                <thead>
+                                    <tr>
+                                        <th class="pushover-order">#</th>
+                                        <th style="width:4rem"></th>
+                                        <th>@T("Plugins.Misc.Pushover.LogRules.Name")</th>
+                                        <th style="width:10rem">@T("Plugins.Misc.Pushover.LogRules.MinLevel")</th>
+                                        <th>@T("Plugins.Misc.Pushover.LogRules.Contains")</th>
+                                        <th style="width:16rem">@T("Plugins.Misc.Pushover.LogRules.Priority")</th>
+                                        <th style="width:12rem">@T("Plugins.Misc.Pushover.LogRules.Sound")</th>
+                                        <th></th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @for (var i = 0; i < Model.LogRules.Count; i++)
+                                    {
+                                        @RuleRow(i.ToString(), Model.LogRules[i])
+                                    }
+                                </tbody>
+                            </table>
+                            <div id="pushover-no-rules" class="alert alert-light border" style="@(Model.LogRules.Count > 0 ? "display:none" : "")">
+                                <i class="fas fa-circle-info"></i> @T("Plugins.Misc.Pushover.LogRules.None")
+                            </div>
+                            <div>
+                                <button type="button" class="btn btn-outline-primary pushover-add-rule" data-name="@T("Plugins.Misc.Pushover.LogRules.NewName")" data-contains="">
+                                    <i class="fas fa-plus"></i> @T("Plugins.Misc.Pushover.LogRules.Add")
+                                </button>
+                                @foreach (var preset in Model.AvailablePresets)
+                                {
+                                    <button type="button" class="btn btn-outline-secondary pushover-add-rule" data-name="@preset.Name" data-contains="@preset.Prefix">
+                                        <i class="fas fa-plus"></i> @preset.Label
+                                    </button>
+                                }
+                            </div>
+                            <div class="form-group row mt-4 mb-0">
+                                <div class="col-md-3"><nop-label asp-for="SkipNotFoundErrors" /></div>
+                                <div class="col-md-9">@Switch(nameof(Model.SkipNotFoundErrors), Model.SkipNotFoundErrors)</div>
+                            </div>
+
+                        </div>
+                    </nop-card>
+
+                    @* flood guard and history (FLD-1 to FLD-4, HIS-2) *@
+                    <nop-card asp-name="pushover-limits" asp-icon="fas fa-gauge-high" asp-title="@T("Plugins.Misc.Pushover.Limits")" asp-hide-block-attribute-name="@hideLimits" asp-hide="@(await Hidden(hideLimits))" asp-advanced="false">
+                        <div class="card-body">
+                            <div class="form-group row">
+                                <div class="col-md-3"><nop-label asp-for="PushesPerRun" /></div>
+                                <div class="col-md-9">
+                                    @NumberInput(nameof(Model.PushesPerRun), Model.PushesPerRun, T("Plugins.Misc.Pushover.Unit.Pushes").Text)
+                                    <span asp-validation-for="PushesPerRun"></span>
+                                    <div class="pushover-help">@T("Plugins.Misc.Pushover.Fields.PushesPerRun.Help")</div>
+                                </div>
+                            </div>
+                            <div class="form-group row">
+                                <div class="col-md-3"><nop-label asp-for="RepeatWindowMinutes" /></div>
+                                <div class="col-md-9">
+                                    @NumberInput(nameof(Model.RepeatWindowMinutes), Model.RepeatWindowMinutes, T("Plugins.Misc.Pushover.Unit.Minutes").Text)
+                                    <span asp-validation-for="RepeatWindowMinutes"></span>
+                                    <div class="pushover-help">@T("Plugins.Misc.Pushover.Fields.RepeatWindowMinutes.Help")</div>
+                                </div>
+                            </div>
+                            <div class="form-group row">
+                                <div class="col-md-3"><nop-label asp-for="HistoryDays" /></div>
+                                <div class="col-md-9">
+                                    @NumberInput(nameof(Model.HistoryDays), Model.HistoryDays, T("Plugins.Misc.Pushover.Unit.Days").Text)
+                                    <span asp-validation-for="HistoryDays"></span>
+                                </div>
+                            </div>
+                        </div>
+                    </nop-card>
+
+                    @* history (HIS-1) *@
+                    <nop-card asp-name="pushover-history" asp-icon="fas fa-clock-rotate-left" asp-title="@T("Plugins.Misc.Pushover.History")" asp-hide-block-attribute-name="@hideHistory" asp-hide="@(await Hidden(hideHistory))" asp-advanced="false">
+                        <div class="card-body">
+                            <div class="form-row mb-2">
+                                <div class="col-md-3">
+                                    <select id="@nameof(HistorySearchModel.SearchStatusId)" class="form-control pushover-no-dirty">
+                                        @foreach (var o in Model.AvailableStatuses)
+                                        {
+                                            <option value="@o.Value">@o.Text</option>
+                                        }
+                                    </select>
+                                </div>
+                            </div>
+                            @await Html.PartialAsync("Table", new DataTablesModel
+                            {
+                                Name = "pushover-history-grid",
+                                UrlRead = new DataUrl("History", "Pushover", null),
+                                Length = Model.History.PageSize,
+                                LengthMenu = Model.History.AvailablePageSizes,
+                                Filters = new List<FilterParameter> { new(nameof(HistorySearchModel.SearchStatusId)) },
+                                ColumnCollection = new List<ColumnProperty>
+                                {
+                                    new(nameof(HistoryModel.CreatedOn)) { Title = T("Plugins.Misc.Pushover.History.CreatedOn").Text, ClassName = "text-muted" },
+                                    new(nameof(HistoryModel.Text)) { Title = T("Plugins.Misc.Pushover.History.Alert").Text, Render = new RenderCustom("pushoverRenderAlert") },
+                                    new(nameof(HistoryModel.Kind)) { Title = T("Plugins.Misc.Pushover.History.Kind").Text },
+                                    new(nameof(HistoryModel.Priority)) { Title = T("Plugins.Misc.Pushover.History.Priority").Text },
+                                    new(nameof(HistoryModel.Status)) { Title = T("Plugins.Misc.Pushover.History.Status").Text, Render = new RenderCustom("pushoverRenderStatus") }
+                                }
+                            })
+                        </div>
+                    </nop-card>
+                </nop-cards>
+            </div>
+        </div>
+    </section>
 </form>
 
 <template id="pushover-rule-template">
     @RuleRow("__i__", new LogRuleModel { MinLevel = 40, Priority = 1, Enabled = true, Sound = string.Empty })
 </template>
 
-@* History *@
-<div class="cards-group">
-    <div class="card card-default" id="history">
-        <div class="card-header">@T("Plugins.Misc.Pushover.History")</div>
-        <div class="card-body">
-            @await Html.PartialAsync("Table", new DataTablesModel
-            {
-                Name = "pushover-history-grid",
-                UrlRead = new DataUrl("History", "Pushover", null),
-                Length = Model.History.PageSize,
-                LengthMenu = Model.History.AvailablePageSizes,
-                ColumnCollection = new List<ColumnProperty>
-                {
-                    new ColumnProperty(nameof(HistoryModel.CreatedOn)) { Title = T("Plugins.Misc.Pushover.History.CreatedOn").Text, Render = new RenderDate() },
-                    new ColumnProperty(nameof(HistoryModel.Kind)) { Title = T("Plugins.Misc.Pushover.History.Kind").Text },
-                    new ColumnProperty(nameof(HistoryModel.Title)) { Title = T("Plugins.Misc.Pushover.History.Title").Text },
-                    new ColumnProperty(nameof(HistoryModel.Text)) { Title = T("Plugins.Misc.Pushover.History.Text").Text },
-                    new ColumnProperty(nameof(HistoryModel.Priority)) { Title = T("Plugins.Misc.Pushover.History.Priority").Text },
-                    new ColumnProperty(nameof(HistoryModel.Status)) { Title = T("Plugins.Misc.Pushover.History.Status").Text },
-                    new ColumnProperty(nameof(HistoryModel.Attempts)) { Title = T("Plugins.Misc.Pushover.History.Attempts").Text },
-                    new ColumnProperty(nameof(HistoryModel.Count)) { Title = T("Plugins.Misc.Pushover.History.Count").Text },
-                    new ColumnProperty(nameof(HistoryModel.Error)) { Title = T("Plugins.Misc.Pushover.History.Error").Text }
-                }
-            })
-        </div>
-    </div>
-</div>
-
 <script>
-    $(function () {
-        var $rules = $('#pushover-rules tbody');
+    function pushoverRenderAlert(data, type, row) {
+        var t = $.fn.dataTable.render.text().display;
+        var html = '<b>' + t(row.Title) + '</b>';
+        if (row.Count > 1)
+            html += ' <span class="badge badge-secondary">×' + row.Count + '</span>';
+        if (row.Url)
+            html += ' <a href="' + t(row.Url) + '" title="' + @(J("Plugins.Misc.Pushover.History.Open")) + '"><i class="fas fa-arrow-up-right-from-square"></i></a>';
+        html += '<br />' + t(row.Text);
+        if (row.Error)
+            html += '<br /><small class="text-danger"><i class="fas fa-triangle-exclamation"></i> ' + t(row.Error) + '</small>';
+        return html;
+    }
 
+    function pushoverRenderStatus(data, type, row) {
+        var color = { 1: 'info', 2: 'success', 3: 'danger', 4: 'secondary' }[row.StatusId] || 'light';
+        var html = '<span class="badge badge-' + color + '">' + $.fn.dataTable.render.text().display(data) + '</span>';
+        if (row.Attempts > 1)
+            html += '<br /><small class="text-muted">' + @(J("Plugins.Misc.Pushover.History.Attempts")).replace('{0}', row.Attempts) + '</small>';
+        return html;
+    }
+
+    $(function () {
+        var $form = $('#pushover-form');
+        var $rules = $('#pushover-rules-table tbody');
+        var texts = {
+            sending: @(J("Plugins.Misc.Pushover.Test.Sending")),
+            leave: @(J("Plugins.Misc.Pushover.Unsaved.Leave"))
+        };
+        var silentPriorities = ['-2', '-1'];
+        var doNotSend = '-99';
+
+        // unsaved changes
+        var dirty = false;
+        $form.on('change input', 'input, select', function () {
+            if ($(this).hasClass('pushover-no-dirty') || $(this).closest('.pushover-no-dirty, .dataTables_wrapper, .dt-container').length)
+                return;
+            dirty = true;
+            $('#pushover-unsaved').show();
+        });
+        $(window).on('beforeunload', function () { return dirty ? texts.leave : undefined; });
+        $form.on('submit', function () {
+            dirty = false;
+            renumber();
+            $form.find('select:disabled').prop('disabled', false);
+        });
+
+        // show or hide a key
+        $form.on('click', '.pushover-reveal', function () {
+            var $input = $(this).closest('.input-group').find('input');
+            var show = $input.attr('type') === 'password';
+            $input.attr('type', show ? 'text' : 'password');
+            $(this).find('i').toggleClass('fa-eye', !show).toggleClass('fa-eye-slash', show);
+        });
+
+        // test message, without leaving the page
+        $('#pushover-test').on('click', function () {
+            var $button = $(this), $result = $('#pushover-test-result');
+            $button.prop('disabled', true);
+            $result.attr('class', 'text-muted').text(texts.sending);
+            $.ajax({
+                type: 'POST',
+                url: '@Url.Action("SendTest", "Pushover")',
+                data: addAntiForgeryToken({ AppToken: $('#AppToken').val(), UserKey: $('#UserKey').val() }),
+                success: function (r) {
+                    $result.attr('class', r.success ? 'text-success' : 'text-danger')
+                        .html('<i class="fas ' + (r.success ? 'fa-check' : 'fa-xmark') + '"></i> ').append(document.createTextNode(r.message));
+                },
+                error: function (xhr) { $result.attr('class', 'text-danger').text(xhr.status + ' ' + xhr.statusText); },
+                complete: function () { $button.prop('disabled', false); }
+            });
+        });
+
+        // rows: dim when off, sound only where it has an effect
+        function refreshRow($row) {
+            var on = $row.find('.pushover-row-switch').is(':checked');
+            var priority = $row.find('.pushover-priority').val();
+            $row.toggleClass('pushover-off', !on);
+            $row.toggleClass('pushover-rule-muted', priority === doNotSend);
+            var noSound = priority === doNotSend || silentPriorities.indexOf(priority) >= 0;
+            $row.find('.pushover-sound').prop('disabled', noSound)
+                .attr('title', noSound ? @(J("Plugins.Misc.Pushover.Sound.NoEffect")) : '');
+        }
+        $form.on('change', '.pushover-row-switch, .pushover-priority', function () {
+            refreshRow($(this).closest('tr'));
+        });
+        $form.find('tr.pushover-toggle-row').each(function () { refreshRow($(this)); });
+
+        // rule list
         function renumber() {
-            $rules.children('tr').each(function (i) {
+            var $rows = $rules.children('tr');
+            $rows.each(function (i) {
                 $(this).find('[name^="LogRules["]').each(function () {
                     this.name = this.name.replace(/^LogRules\[[^\]]*\]/, 'LogRules[' + i + ']');
                 });
+                $(this).find('[id^="LogRules_"]').each(function () {
+                    var id = 'LogRules_' + i + '_' + this.id.split('_').pop();
+                    $(this).siblings('label[for="' + this.id + '"]').attr('for', id);
+                    this.id = id;
+                });
+                $(this).find('.pushover-order').text(i + 1);
+                $(this).find('.pushover-up').prop('disabled', i === 0);
+                $(this).find('.pushover-down').prop('disabled', i === $rows.length - 1);
             });
-            $('#pushover-no-rules').toggle($rules.children('tr').length === 0);
+            $('#pushover-no-rules').toggle($rows.length === 0);
         }
 
         $('.pushover-add-rule').on('click', function () {
-            var $row = $($('#pushover-rule-template').html());
+            var $row = $($('#pushover-rule-template').html().trim());
             $row.find('[name$=".Name"]').val($(this).data('name'));
             $row.find('[name$=".Contains"]').val($(this).data('contains'));
             $rules.append($row);
+            refreshRow($row);
             renumber();
+            $row.find('[name$=".Name"]').trigger('focus').trigger('select');
+            dirty = true;
+            $('#pushover-unsaved').show();
         });
 
-        $rules.on('click', '.pushover-remove', function () {
-            $(this).closest('tr').remove();
+        function changed() {
             renumber();
-        });
-        $rules.on('click', '.pushover-up', function () {
-            var $row = $(this).closest('tr');
-            $row.prev().before($row);
-            renumber();
-        });
-        $rules.on('click', '.pushover-down', function () {
-            var $row = $(this).closest('tr');
-            $row.next().after($row);
-            renumber();
+            dirty = true;
+            $('#pushover-unsaved').show();
+        }
+        $rules.on('click', '.pushover-remove', function () { $(this).closest('tr').remove(); changed(); });
+        $rules.on('click', '.pushover-up', function () { var $r = $(this).closest('tr'); $r.prev().before($r); changed(); });
+        $rules.on('click', '.pushover-down', function () { var $r = $(this).closest('tr'); $r.next().after($r); changed(); });
+
+        // history filter
+        $('#@nameof(HistorySearchModel.SearchStatusId)').on('change', function () {
+            $('#pushover-history-grid').DataTable().ajax.reload();
         });
 
-        $('#pushover-form').on('submit', renumber);
+        renumber();
     });
 </script>
 
 @functions {
+    private Microsoft.AspNetCore.Html.IHtmlContent J(string resource) =>
+        Html.Raw(System.Text.Json.JsonSerializer.Serialize(T(resource).Text));
+
+    private static string E(string s) => System.Net.WebUtility.HtmlEncode(s ?? string.Empty);
+
+    private static string Id(string name) => name.Replace('[', '_').Replace(']', '_').Replace('.', '_');
+
+    private Microsoft.AspNetCore.Html.IHtmlContent Switch(string name, bool value, string cssClass = null)
+    {
+        var id = Id(name);
+        return new Microsoft.AspNetCore.Html.HtmlString(
+            $"<div class=\"custom-control custom-switch\">" +
+            $"<input type=\"checkbox\" class=\"custom-control-input {cssClass}\" id=\"{id}\" name=\"{E(name)}\" value=\"true\"{(value ? " checked" : "")} />" +
+            $"<label class=\"custom-control-label\" for=\"{id}\"></label>" +
+            $"<input type=\"hidden\" name=\"{E(name)}\" value=\"false\" /></div>");
+    }
+
+    private Microsoft.AspNetCore.Html.IHtmlContent Select(string name, IEnumerable<Microsoft.AspNetCore.Mvc.Rendering.SelectListItem> items, string selected, string cssClass = null)
+    {
+        var options = string.Concat(items.Select(o => $"<option value=\"{E(o.Value)}\"{(o.Value == selected ? " selected" : "")}>{E(o.Text)}</option>"));
+        var nameAttribute = name == null ? string.Empty : $" name=\"{E(name)}\"";
+        return new Microsoft.AspNetCore.Html.HtmlString($"<select class=\"form-control {cssClass}\"{nameAttribute}>{options}</select>");
+    }
+
+    private Microsoft.AspNetCore.Html.IHtmlContent SecretInput(string name, string value) =>
+        new Microsoft.AspNetCore.Html.HtmlString(
+            "<div class=\"input-group\">" +
+            $"<input type=\"password\" class=\"form-control\" id=\"{name}\" name=\"{name}\" value=\"{E(value)}\" autocomplete=\"off\" spellcheck=\"false\" style=\"font-family:SFMono-Regular,Menlo,Consolas,monospace\" />" +
+            "<div class=\"input-group-append\">" +
+            $"<button type=\"button\" class=\"btn btn-default pushover-reveal\" title=\"{E(T("Plugins.Misc.Pushover.ShowKey").Text)}\"><i class=\"fas fa-eye\"></i></button>" +
+            "</div></div>");
+
+    private Microsoft.AspNetCore.Html.IHtmlContent NumberInput(string name, int value, string unit) =>
+        new Microsoft.AspNetCore.Html.HtmlString(
+            "<div class=\"input-group\" style=\"max-width:16rem\">" +
+            $"<input type=\"number\" class=\"form-control\" id=\"{name}\" name=\"{name}\" value=\"{value}\" />" +
+            $"<div class=\"input-group-append\"><span class=\"input-group-text\">{E(unit)}</span></div></div>");
+
     private Microsoft.AspNetCore.Html.IHtmlContent RuleRow(string index, LogRuleModel rule)
     {
-        var html = new System.Text.StringBuilder();
-        string E(string s) => System.Net.WebUtility.HtmlEncode(s ?? string.Empty);
-        string Options(IEnumerable<Microsoft.AspNetCore.Mvc.Rendering.SelectListItem> items, string selected) =>
-            string.Concat(items.Select(o => $"<option value=\"{E(o.Value)}\"{(o.Value == selected ? " selected" : "")}>{E(o.Text)}</option>"));
         var n = $"LogRules[{index}]";
-
-        html.Append("<tr>");
+        var html = new System.Text.StringBuilder();
+        html.Append($"<tr class=\"pushover-toggle-row{(rule.Enabled ? "" : " pushover-off")}\">");
+        html.Append("<td class=\"pushover-order pushover-keep\"></td>");
+        html.Append($"<td class=\"pushover-keep\">{Switch($"{n}.Enabled", rule.Enabled, "pushover-row-switch")}</td>");
         html.Append($"<td><input type=\"text\" class=\"form-control\" name=\"{n}.Name\" value=\"{E(rule.Name)}\" /></td>");
-        html.Append($"<td><select class=\"form-control\" name=\"{n}.MinLevel\">{Options(Model.AvailableLevels, rule.MinLevel.ToString())}</select></td>");
-        html.Append($"<td><input type=\"text\" class=\"form-control\" name=\"{n}.Contains\" value=\"{E(rule.Contains)}\" /></td>");
-        html.Append($"<td><select class=\"form-control\" name=\"{n}.Priority\">{Options(Model.AvailableRulePriorities, rule.Priority.ToString())}</select></td>");
-        html.Append($"<td><select class=\"form-control\" name=\"{n}.Sound\">{Options(Model.AvailableSounds, rule.Sound ?? string.Empty)}</select></td>");
-        html.Append($"<td><input type=\"checkbox\" name=\"{n}.Enabled\" value=\"true\"{(rule.Enabled ? " checked" : "")} /><input type=\"hidden\" name=\"{n}.Enabled\" value=\"false\" /></td>");
-        html.Append("<td style=\"white-space:nowrap\">");
+        html.Append($"<td>{Select($"{n}.MinLevel", Model.AvailableLevels, rule.MinLevel.ToString())}</td>");
+        html.Append($"<td><input type=\"text\" class=\"form-control\" name=\"{n}.Contains\" value=\"{E(rule.Contains)}\" placeholder=\"{E(T("Plugins.Misc.Pushover.LogRules.Contains.Any").Text)}\" /></td>");
+        html.Append($"<td class=\"pushover-rule-priority\">{Select($"{n}.Priority", Model.AvailableRulePriorities, rule.Priority.ToString(), "pushover-priority")}</td>");
+        html.Append($"<td>{Select($"{n}.Sound", Model.AvailableSounds, rule.Sound ?? string.Empty, "pushover-sound")}</td>");
+        html.Append("<td class=\"pushover-actions pushover-keep\">");
         html.Append($"<button type=\"button\" class=\"btn btn-default btn-sm pushover-up\" title=\"{E(T("Plugins.Misc.Pushover.LogRules.MoveUp").Text)}\"><i class=\"fas fa-arrow-up\"></i></button> ");
         html.Append($"<button type=\"button\" class=\"btn btn-default btn-sm pushover-down\" title=\"{E(T("Plugins.Misc.Pushover.LogRules.MoveDown").Text)}\"><i class=\"fas fa-arrow-down\"></i></button> ");
-        html.Append($"<button type=\"button\" class=\"btn btn-danger btn-sm pushover-remove\" title=\"{E(T("Plugins.Misc.Pushover.LogRules.Remove").Text)}\"><i class=\"far fa-trash-can\"></i></button>");
+        html.Append($"<button type=\"button\" class=\"btn btn-outline-danger btn-sm pushover-remove\" title=\"{E(T("Plugins.Misc.Pushover.LogRules.Remove").Text)}\"><i class=\"far fa-trash-can\"></i></button>");
         html.Append("</td></tr>");
         return new Microsoft.AspNetCore.Html.HtmlString(html.ToString());
     }

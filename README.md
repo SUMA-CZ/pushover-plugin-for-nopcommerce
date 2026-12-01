@@ -24,10 +24,11 @@ Installing creates the `PushoverMessage` table, the schedule task "Pushover aler
 1. Sign in at pushover.net. Your **user key** is on the front page. To reach several people, create a group and
    use its **group key** instead.
 2. Under "Your Applications", create an application (for example "Shop alerts") and copy its **API token**.
-3. In the plugin's configuration page: paste the token and the key, leave "Enabled" on, click **Send test
+3. In the plugin's configuration page: paste the token and the key, leave "Send alerts" on, click **Send test
    message** (it uses the values in the form and shows Pushover's own error text if it fails), then **Save**.
 
-The page shows the last send error and the remaining monthly messages, as Pushover reports them.
+The Status section shows the plugin's status, the remaining monthly messages as Pushover reports them, the pushes of
+the last 24 hours and the last send error.
 
 Sounds: each alert and each log rule has a sound. "Recipient's default" sends none, so the phone's own Pushover
 setting applies. The other choices are read from Pushover for the token, including custom sounds uploaded to the
