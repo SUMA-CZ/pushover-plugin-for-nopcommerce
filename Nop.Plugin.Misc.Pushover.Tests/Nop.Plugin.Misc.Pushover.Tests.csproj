@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!--Unit tests of the pure parts of the plugin (rules, flood guard, text cutting, send results, Pushover client).
+  <!--Unit tests of the pure parts of the plugin and sender runs (rules, flood guard, text cutting, send results, Pushover client).
   References the plugin project only; nopCommerce's assemblies come with it.
   Build it below the "src" folder of nopCommerce, like the plugin (for example src/Tests/Nop.Plugin.Misc.Pushover.Tests),
   or pass -p:PushoverPluginProject=<path to the plugin's .csproj>.-->

@@ -81,7 +81,8 @@ public enum PluginState
     Active,
     Off,
     MissingKeys,
-    Paused
+    Paused,
+    KeysRejected
 }
 
 public record StatusModel

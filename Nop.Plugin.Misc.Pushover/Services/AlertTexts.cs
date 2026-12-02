@@ -10,6 +10,8 @@ namespace Nop.Plugin.Misc.Pushover.Services;
 /// </summary>
 public class AlertTexts
 {
+    private static readonly Dictionary<string, string> _english = PushoverResources.English;
+
     private readonly ILanguageService _languageService;
     private readonly ILocalizationService _localizationService;
     private readonly IStoreService _storeService;
@@ -41,12 +43,26 @@ public class AlertTexts
     }
 
     /// <summary>
-    /// Resource "Plugins.Misc.Pushover.{key}" in the admin language, formatted with the arguments
+    /// Resource "Plugins.Misc.Pushover.{key}" in the admin language, formatted with the arguments. The English text is
+    /// used for a language added after the installation, and for a text that cannot be formatted
     /// </summary>
     public async Task<string> GetAsync(string key, params object[] args)
     {
-        var text = await _localizationService.GetResourceAsync(PushoverDefaults.ResourcePrefix + key, await GetLanguageIdAsync());
-        return args.Length == 0 ? text : string.Format(text, args);
+        // a missing text is not logged: the entry would not carry the plugin's prefix and could become an alert (LOG-7)
+        var name = PushoverDefaults.ResourcePrefix + key;
+        var english = _english.GetValueOrDefault(name, string.Empty);
+        var text = await _localizationService.GetResourceAsync(name, await GetLanguageIdAsync(), false, english);
+        if (args.Length == 0)
+            return text;
+
+        try
+        {
+            return string.Format(text, args);
+        }
+        catch (FormatException)
+        {
+            return string.Format(english, args);
+        }
     }
 
     public async Task<string> GetEnumAsync<TEnum>(TEnum value) where TEnum : struct =>

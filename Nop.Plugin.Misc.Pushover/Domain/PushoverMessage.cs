@@ -30,7 +30,7 @@ public class PushoverMessage : BaseEntity
     public int Attempts { get; set; }
 
     /// <summary>
-    /// Number of identical alerts this row stands for (FLD-1)
+    /// Number of identical alerts this row stands for (FLD-1); of a summary: the number of suppressed alerts (FLD-3)
     /// </summary>
     public int Count { get; set; }
 

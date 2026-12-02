@@ -1,9 +1,9 @@
 namespace Nop.Plugin.Misc.Pushover.Services;
 
 /// <summary>
-/// A queued alert as the flood guard sees it
+/// A queued alert as the flood guard sees it. A unique one is never identical to another (event alerts)
 /// </summary>
-public record GuardItem(int Id, string Title, string Text, int Priority, DateTime CreatedOnUtc, int Count = 1);
+public record GuardItem(int Id, string Title, string Text, int Priority, DateTime CreatedOnUtc, int Count = 1, bool Unique = false);
 
 /// <summary>
 /// One push: the row that is sent, the rows merged into it and the total count (FLD-1)
@@ -44,7 +44,7 @@ public class GuardDecision
 public static class FloodGuard
 {
     /// <param name="queued">Rows waiting in this run</param>
-    /// <param name="recentlySent">Title and text of alerts sent within the repeat window</param>
+    /// <param name="recentlySent">Title and text of not unique alerts sent within the repeat window</param>
     /// <param name="cap">Pushes per run</param>
     public static GuardDecision Decide(IEnumerable<GuardItem> queued, ISet<(string Title, string Text)> recentlySent, int cap)
     {
@@ -52,7 +52,7 @@ public static class FloodGuard
         cap = Math.Max(cap, 1);
 
         var groups = queued
-            .GroupBy(item => (item.Title ?? string.Empty, item.Text ?? string.Empty))
+            .GroupBy(item => (Title: item.Title ?? string.Empty, Text: item.Text ?? string.Empty, UniqueId: item.Unique ? item.Id : 0))
             .Select(group =>
             {
                 var ordered = group.OrderBy(i => i.CreatedOnUtc).ThenBy(i => i.Id).ToList();
@@ -71,7 +71,7 @@ public static class FloodGuard
         var candidates = new List<(GuardSend send, DateTime created, IList<int> all)>();
         foreach (var group in groups)
         {
-            if (recentlySent.Contains(group.Key))
+            if (group.Key.UniqueId == 0 && recentlySent.Contains((group.Key.Title, group.Key.Text)))
             {
                 decision.SuppressedAsRepeat.AddRange(group.All);
                 continue;

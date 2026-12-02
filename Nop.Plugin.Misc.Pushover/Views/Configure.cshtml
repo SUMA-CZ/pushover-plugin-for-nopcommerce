@@ -27,6 +27,7 @@
         PluginState.Active => ("text-success", T("Plugins.Misc.Pushover.Status.Active").Text, T("Plugins.Misc.Pushover.Status.Active.Text").Text),
         PluginState.Off => ("text-secondary", T("Plugins.Misc.Pushover.Status.Off").Text, T("Plugins.Misc.Pushover.Status.Off.Text").Text),
         PluginState.MissingKeys => ("text-warning", T("Plugins.Misc.Pushover.Status.MissingKeys").Text, T("Plugins.Misc.Pushover.Status.MissingKeys.Text").Text),
+        PluginState.KeysRejected => ("text-danger", T("Plugins.Misc.Pushover.Status.KeysRejected").Text, T("Plugins.Misc.Pushover.Status.KeysRejected.Text").Text),
         _ => ("text-danger", T("Plugins.Misc.Pushover.Status.Paused").Text, T("Plugins.Misc.Pushover.Status.Paused.Text", s.PausedUntil).Text)
     };
 }

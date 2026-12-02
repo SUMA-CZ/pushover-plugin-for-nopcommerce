@@ -14,7 +14,12 @@ public enum SendOutcome
     Rejected,
 
     /// <summary>
-    /// No answer or a server error; may be repeated (SND-3)
+    /// Pushover refused the application token or the user key; every other message would be refused too (SND-8)
+    /// </summary>
+    KeysRejected,
+
+    /// <summary>
+    /// No answer, a server error or an answer that is not Pushover's; may be repeated (SND-3)
     /// </summary>
     RetryLater,
 
@@ -81,13 +86,19 @@ public class PushoverClient
             var (limit, remaining, reset) = ReadQuota(response);
             var status = (int)response.StatusCode;
 
-            if (response.IsSuccessStatusCode)
+            var answer = ReadAnswer(body);
+
+            // the status code is not enough: a proxy may answer 200 with a page of its own
+            if (response.IsSuccessStatusCode && answer.Status == 1)
                 return new SendResult(SendOutcome.Sent, null, limit, remaining, reset);
+            if (response.IsSuccessStatusCode && answer.Status == null)
+                return new SendResult(SendOutcome.RetryLater, $"HTTP {status}, but not an answer of Pushover", limit, remaining, reset);
 
             var error = Hide(ErrorText(body, response.StatusCode), request);
             var outcome = response.StatusCode == HttpStatusCode.TooManyRequests ? SendOutcome.QuotaExceeded
-                : status is >= 400 and < 500 ? SendOutcome.Rejected
-                : SendOutcome.RetryLater;
+                : !response.IsSuccessStatusCode && status is < 400 or >= 500 ? SendOutcome.RetryLater
+                : answer.KeysInvalid ? SendOutcome.KeysRejected
+                : SendOutcome.Rejected;
             return new SendResult(outcome, error, limit, remaining, reset);
         }
     }
@@ -97,15 +108,19 @@ public class PushoverClient
         if (string.IsNullOrWhiteSpace(token))
             return new SoundsResult(new Dictionary<string, string>(), "No application token");
 
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(PushoverDefaults.SoundsTimeout);
         try
         {
-            using var response = await _httpClient.GetAsync($"{PushoverDefaults.SoundsPath}?token={Uri.EscapeDataString(token.Trim())}", cancellationToken);
-            var body = await ReadBodyAsync(response, cancellationToken);
+            using var response = await _httpClient.GetAsync($"{PushoverDefaults.SoundsPath}?token={Uri.EscapeDataString(token.Trim())}", timeout.Token);
+            var body = await ReadBodyAsync(response, timeout.Token);
             if (!response.IsSuccessStatusCode)
                 return new SoundsResult(new Dictionary<string, string>(), ErrorText(body, response.StatusCode).Replace(token.Trim(), "***"));
 
             using var json = JsonDocument.Parse(body);
             var sounds = new Dictionary<string, string>();
+            if (json.RootElement.ValueKind != JsonValueKind.Object)
+                return new SoundsResult(sounds, $"HTTP {(int)response.StatusCode}, but not an answer of Pushover");
             if (json.RootElement.TryGetProperty("sounds", out var list) && list.ValueKind == JsonValueKind.Object)
             {
                 foreach (var sound in list.EnumerateObject())
@@ -115,7 +130,8 @@ public class PushoverClient
         }
         catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or JsonException && !cancellationToken.IsCancellationRequested)
         {
-            return new SoundsResult(new Dictionary<string, string>(), exception.Message.Replace(token.Trim(), "***"));
+            var error = exception is TaskCanceledException ? "Pushover did not answer in time" : exception.Message;
+            return new SoundsResult(new Dictionary<string, string>(), error.Replace(token.Trim(), "***"));
         }
     }
 
@@ -137,6 +153,30 @@ public class PushoverClient
         catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException)
         {
             return string.Empty;
+        }
+    }
+
+    /// <summary>
+    /// "status" of Pushover's answer, null when the body is not one, and whether the token or the user is marked invalid
+    /// </summary>
+    private static (int? Status, bool KeysInvalid) ReadAnswer(string body)
+    {
+        try
+        {
+            using var json = JsonDocument.Parse(body);
+            var root = json.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+                return (null, false);
+
+            bool Invalid(string name) => root.TryGetProperty(name, out var value)
+                && value.ValueKind == JsonValueKind.String && value.GetString() == "invalid";
+
+            int? status = root.TryGetProperty("status", out var s) && s.ValueKind == JsonValueKind.Number && s.TryGetInt32(out var number) ? number : null;
+            return (status, Invalid("token") || Invalid("user"));
+        }
+        catch (JsonException)
+        {
+            return (null, false);
         }
     }
 

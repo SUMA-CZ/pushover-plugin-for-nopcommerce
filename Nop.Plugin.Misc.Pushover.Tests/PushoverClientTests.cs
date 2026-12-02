@@ -111,7 +111,7 @@ public class PushoverClientTests
 
         var result = await client.SendAsync(Request());
 
-        result.Outcome.Should().Be(SendOutcome.Rejected);
+        result.Outcome.Should().Be(SendOutcome.KeysRejected);
         result.Error.Should().Be("user identifier is not a valid user, group, or subscribed user key");
         result.QuotaRemaining.Should().Be(7399);
     }
@@ -201,5 +201,48 @@ public class PushoverClientTests
 
         result.Sounds.Should().BeEmpty();
         result.Error.Should().Be("application token is invalid");
+    }
+
+    [TestCase("<html>login</html>")]
+    [TestCase("")]
+    [TestCase("[]")]
+    [TestCase("{}")]
+    public async Task Answer_200_that_is_not_pushovers_is_retried_later(string body)
+    {
+        var (client, _) = Create(_ => Answer(HttpStatusCode.OK, body));
+
+        (await client.SendAsync(Request())).Outcome.Should().Be(SendOutcome.RetryLater);
+    }
+
+    [Test]
+    public async Task Answer_200_with_status_0_is_rejected()
+    {
+        var (client, _) = Create(_ => Answer(HttpStatusCode.OK, """{"status":0,"errors":["no"]}"""));
+
+        var result = await client.SendAsync(Request());
+
+        result.Outcome.Should().Be(SendOutcome.Rejected);
+        result.Error.Should().Be("no");
+    }
+
+    [TestCase("token")]
+    [TestCase("user")]
+    public async Task Invalid_key_is_told_apart_from_other_rejections(string field)
+    {
+        var (client, _) = Create(_ => Answer(HttpStatusCode.BadRequest, $$"""{"{{field}}":"invalid","errors":["x"],"status":0}"""));
+
+        (await client.SendAsync(Request())).Outcome.Should().Be(SendOutcome.KeysRejected);
+    }
+
+    [TestCase("[]")]
+    [TestCase("null")]
+    public async Task Sounds_answer_that_is_not_an_object_returns_an_error(string body)
+    {
+        var (client, _) = Create(_ => Answer(HttpStatusCode.OK, body));
+
+        var result = await client.GetSoundsAsync(Token);
+
+        result.Sounds.Should().BeEmpty();
+        result.Error.Should().NotBeNullOrEmpty();
     }
 }

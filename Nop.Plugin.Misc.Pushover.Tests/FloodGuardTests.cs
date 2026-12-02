@@ -81,6 +81,17 @@ public class FloodGuardTests
     }
 
     [Test]
+    public void Unique_alerts_are_neither_merged_nor_repeats()
+    {
+        var recent = new HashSet<(string, string)> { ("Shop", "x") };
+
+        var decision = FloodGuard.Decide([Item(1, "x") with { Unique = true }, Item(2, "x") with { Unique = true }], recent, 10);
+
+        decision.Send.Select(s => s.Id).Should().Equal(1, 2);
+        decision.SuppressedAsRepeat.Should().BeEmpty();
+    }
+
+    [Test]
     public void Nothing_queued_gives_nothing()
     {
         var decision = FloodGuard.Decide([], _none, 10);

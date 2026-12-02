@@ -77,7 +77,7 @@ public class SettingsTests
         {
             "Alert.OrderPlaced", "Alert.OrderPaid", "Alert.OrderCancelled", "Alert.OrderRefunded", "Alert.ShipmentSent",
             "Alert.ShipmentDelivered", "Alert.CustomerRegistered", "Alert.WithCustomerName", "Alert.WithCount", "LogAlert.Title",
-            "Summary.Text", "Suppressed.Repeat", "Suppressed.Cap", "Error.QuotaPaused", "Test.Text"
+            "Summary.Text", "Suppressed.Repeat", "Suppressed.Cap", "Error.QuotaPaused", "Error.KeysRejected", "Test.Text"
         };
         keys.Should().Contain(used.Select(k => PushoverDefaults.ResourcePrefix + k));
 

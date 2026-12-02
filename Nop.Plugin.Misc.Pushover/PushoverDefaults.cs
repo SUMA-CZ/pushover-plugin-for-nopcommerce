@@ -29,6 +29,11 @@ public static class PushoverDefaults
     public const string SoundsPath = "sounds.json";
     public static readonly TimeSpan HttpTimeout = TimeSpan.FromSeconds(15);
 
+    /// <summary>
+    /// The configuration page waits for the list of sounds this long at most (SET-5)
+    /// </summary>
+    public static readonly TimeSpan SoundsTimeout = TimeSpan.FromSeconds(3);
+
     // Pushover's limits, in characters (SND-6)
     public const int TitleMaxLength = 250;
     public const int TextMaxLength = 1024;
@@ -45,6 +50,12 @@ public static class PushoverDefaults
     /// Period of the sender task (SND-1)
     /// </summary>
     public const int TaskPeriodSeconds = 60;
+
+    /// <summary>
+    /// No push is started later than this after the start of a run. With the HTTP timeout on top, a run still ends
+    /// before the next one starts (SND-7)
+    /// </summary>
+    public static readonly TimeSpan RunBudget = TimeSpan.FromSeconds(30);
 
     /// <summary>
     /// Attempts before a message that could not be delivered is marked failed (SND-3)
@@ -73,6 +84,11 @@ public static class PushoverDefaults
     public const int DefaultPushesPerRun = 10;          // FLD-3
     public const int DefaultRepeatWindowMinutes = 10;   // FLD-2
     public const int DefaultHistoryDays = 30;           // HIS-2
+
+    // highest values the configuration page accepts
+    public const int MaxPushesPerRun = 100;
+    public const int MaxRepeatWindowMinutes = 10080;
+    public const int MaxHistoryDays = 3650;
 
     #endregion
 

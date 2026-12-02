@@ -32,6 +32,12 @@ public class AlertQueue
     public Task QueueAsync(MessageKind kind, string title, string text, string url, AlertPriority priority, string sound) =>
         _messageRepository.InsertAsync(Create(kind, title, text, url, priority, sound, DateTime.UtcNow), false);
 
+    /// <summary>
+    /// Adds one message and sets its id. The list overload must not be used when the id is needed: on PostgreSQL the
+    /// ids it sets are only predicted
+    /// </summary>
+    public Task QueueAsync(PushoverMessage message) => _messageRepository.InsertAsync(message, false);
+
     public Task QueueAsync(IList<PushoverMessage> messages) =>
         messages.Count == 0 ? Task.CompletedTask : _messageRepository.InsertAsync(messages, false);
 }

@@ -48,6 +48,11 @@ public class PushoverSettings : ISettings
 
     public int LastLogId { get; set; }
 
+    /// <summary>
+    /// Time (UTC ticks) of the scan that set <see cref="LastLogId"/>. Ticks: a DateTime setting loses the fractions of a second
+    /// </summary>
+    public long LastLogScanTicks { get; set; }
+
     public string LastError { get; set; }
 
     public DateTime? LastErrorOnUtc { get; set; }
@@ -62,6 +67,11 @@ public class PushoverSettings : ISettings
     /// Sending pauses until then after Pushover answered 429 (SND-4)
     /// </summary>
     public DateTime? PausedUntilUtc { get; set; }
+
+    /// <summary>
+    /// Pushover refused the token or the key; nothing is sent until they change or a test message succeeds (SND-8)
+    /// </summary>
+    public bool KeysRejected { get; set; }
 
     #endregion
 

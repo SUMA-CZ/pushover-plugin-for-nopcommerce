@@ -69,11 +69,15 @@ Handling an event or reading the log only adds a row to the outbox. The schedule
 60 seconds and sends; an alert therefore arrives up to about a minute after its cause. The period can be changed
 under System → Schedule tasks (applied after an application restart).
 
-- Pushover refuses a message (wrong key, …): marked failed with Pushover's text, not repeated.
-- No answer or a server error: repeated on the next runs, 5 attempts in all.
-- Monthly quota used up: sending pauses until Pushover's reset time; alerts meanwhile are marked failed.
-- Flood guard, per run: identical alerts (same title and text) are sent as one with a count; an alert identical to
-  one sent within the repeat window (10 minutes) is suppressed; at most 10 pushes per run, higher priority first,
+- Pushover refuses a message: marked failed with Pushover's text, not repeated.
+- Pushover refuses the token or the user key: sending stops until other keys are saved or a test message with the saved
+  ones succeeds; alerts meanwhile are marked failed.
+- No answer or a server error: the run stops; the alert is repeated on the next runs, 5 attempts in all. Alerts not
+  attempted stay queued.
+- Monthly quota used up: sending pauses until Pushover's reset time, until another token is saved, or until a test
+  message with the saved token succeeds; alerts meanwhile are marked failed.
+- Flood guard, per run: identical log alerts (same title and text) are sent as one with a count; a log alert identical
+  to one sent within the repeat window (10 minutes) is suppressed; at most 10 pushes per run, higher priority first,
   the rest suppressed and summarised in one more push.
 - History: every alert with its status, on the configuration page. Rows older than 30 days are deleted.
 
@@ -124,8 +128,8 @@ For example `[GoPay] Payment 3051234567 for order 1234 failed: …`. Any other p
 
 Build against nopCommerce `release-5.00.1` with the .NET 10 SDK; see [From source](#from-source).
 
-`Nop.Plugin.Misc.Pushover.Tests` (NUnit) covers rule matching, the flood guard, text cutting, send results and the
-Pushover client against a fake HTTP handler. Build it below nopCommerce's `src` folder like the plugin (for example
+`Nop.Plugin.Misc.Pushover.Tests` (NUnit) covers rule matching, the flood guard, text cutting, send results, sender
+runs against in-memory tables, and the Pushover client against a fake HTTP handler. Build it below nopCommerce's `src` folder like the plugin (for example
 `src/Tests/Nop.Plugin.Misc.Pushover.Tests`) and run `dotnet test`.
 
 | Script | Does |

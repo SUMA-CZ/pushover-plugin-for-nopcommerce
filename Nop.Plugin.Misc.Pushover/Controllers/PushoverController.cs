@@ -106,9 +106,13 @@ public class PushoverController : BasePluginController
     {
         var settings = await _settingService.LoadSettingAsync<PushoverSettings>();
 
-        await ValidateRangeAsync(nameof(model.PushesPerRun), model.PushesPerRun, 1, 1000);
-        await ValidateRangeAsync(nameof(model.RepeatWindowMinutes), model.RepeatWindowMinutes, 0, 10080);
-        await ValidateRangeAsync(nameof(model.HistoryDays), model.HistoryDays, 1, 3650);
+        await ValidateRangeAsync(nameof(model.PushesPerRun), model.PushesPerRun, 1, PushoverDefaults.MaxPushesPerRun);
+        await ValidateRangeAsync(nameof(model.RepeatWindowMinutes), model.RepeatWindowMinutes, 0, PushoverDefaults.MaxRepeatWindowMinutes);
+        await ValidateRangeAsync(nameof(model.HistoryDays), model.HistoryDays, 1, PushoverDefaults.MaxHistoryDays);
+
+        // the repeat check reads the history, so it cannot look further back than that (FLD-2)
+        if (model.HistoryDays is >= 1 and <= PushoverDefaults.MaxHistoryDays && model.RepeatWindowMinutes > model.HistoryDays * 24 * 60)
+            ModelState.AddModelError(nameof(model.RepeatWindowMinutes), await _localizationService.GetResourceAsync("Plugins.Misc.Pushover.Fields.RepeatWindowMinutes.OverHistory"));
 
         model.LogRules ??= [];
         model.EventAlerts ??= [];
@@ -127,8 +131,13 @@ public class PushoverController : BasePluginController
             return View(ViewPath, model);
         }
 
-        settings.AppToken = model.AppToken?.Trim();
-        settings.UserKey = model.UserKey?.Trim();
+        var appToken = model.AppToken?.Trim();
+        var userKey = model.UserKey?.Trim();
+        var tokenChanged = !SameKey(settings.AppToken, appToken);
+        var keysChanged = tokenChanged || !SameKey(settings.UserKey, userKey);
+
+        settings.AppToken = appToken;
+        settings.UserKey = userKey;
         settings.Enabled = model.Enabled;
         settings.IncludeCustomerName = model.IncludeCustomerName;
         settings.PushesPerRun = model.PushesPerRun;
@@ -138,7 +147,7 @@ public class PushoverController : BasePluginController
         settings.EventAlertsJson = probe.EventAlertsJson;
         settings.LogRulesJson = probe.LogRulesJson;
 
-        // only the configuration is written; the state belongs to the sender
+        // only the configuration is written; the state belongs to the sender, except what the old keys caused
         await _settingService.SaveSettingAsync(settings, s => s.AppToken, clearCache: false);
         await _settingService.SaveSettingAsync(settings, s => s.UserKey, clearCache: false);
         await _settingService.SaveSettingAsync(settings, s => s.Enabled, clearCache: false);
@@ -149,6 +158,7 @@ public class PushoverController : BasePluginController
         await _settingService.SaveSettingAsync(settings, s => s.SkipNotFoundErrors, clearCache: false);
         await _settingService.SaveSettingAsync(settings, s => s.EventAlertsJson, clearCache: false);
         await _settingService.SaveSettingAsync(settings, s => s.LogRulesJson, clearCache: false);
+        await ResumeAsync(settings, tokenChanged, keysChanged);
         await _settingService.ClearCacheAsync();
 
         _notificationService.SuccessNotification(await _localizationService.GetResourceAsync("Admin.Plugins.Saved"));
@@ -176,6 +186,14 @@ public class PushoverController : BasePluginController
         if (message.Status == MessageStatus.Queued)
             message.Status = MessageStatus.Failed;
         await _messageRepository.InsertAsync(message, false);
+
+        // the saved keys work: the sender may go on
+        if (result.Outcome == SendOutcome.Sent)
+        {
+            var sameToken = SameKey(settings.AppToken, model.AppToken);
+            if (await ResumeAsync(settings, sameToken, sameToken && SameKey(settings.UserKey, model.UserKey)))
+                await _settingService.ClearCacheAsync();
+        }
 
         if (result.QuotaRemaining.HasValue)
         {
@@ -221,7 +239,7 @@ public class PushoverController : BasePluginController
             StatusId = m.StatusId,
             Status = await _localizationService.GetLocalizedEnumAsync(m.Status),
             Attempts = m.Attempts,
-            Count = m.Count,
+            Count = m.Kind == MessageKind.Summary ? 1 : m.Count, // a summary's text gives its number
             Error = m.Error
         }));
 
@@ -231,6 +249,30 @@ public class PushoverController : BasePluginController
     #endregion
 
     #region Utilities
+
+    private static bool SameKey(string a, string b) => (a?.Trim() ?? string.Empty) == (b?.Trim() ?? string.Empty);
+
+    /// <summary>
+    /// Ends the quota pause (SND-4) and the stop after refused keys (SND-8). The cache is left to the caller
+    /// </summary>
+    /// <returns>True when something was saved</returns>
+    private async Task<bool> ResumeAsync(PushoverSettings settings, bool endPause, bool endRejection)
+    {
+        var saved = false;
+        if (endPause && settings.PausedUntilUtc.HasValue)
+        {
+            settings.PausedUntilUtc = null;
+            await _settingService.SaveSettingAsync(settings, s => s.PausedUntilUtc, clearCache: false);
+            saved = true;
+        }
+        if (endRejection && settings.KeysRejected)
+        {
+            settings.KeysRejected = false;
+            await _settingService.SaveSettingAsync(settings, s => s.KeysRejected, clearCache: false);
+            saved = true;
+        }
+        return saved;
+    }
 
     private async Task ValidateRangeAsync(string field, int value, int min, int max)
     {
@@ -271,6 +313,7 @@ public class PushoverController : BasePluginController
         var status = model.Status;
         status.State = !settings.Enabled ? PluginState.Off
             : !settings.IsActive() ? PluginState.MissingKeys
+            : settings.KeysRejected ? PluginState.KeysRejected
             : settings.PausedUntilUtc.HasValue && DateTime.SpecifyKind(settings.PausedUntilUtc.Value, DateTimeKind.Utc) > now ? PluginState.Paused
             : PluginState.Active;
         status.PausedUntil = await UserTimeAsync(settings.PausedUntilUtc);

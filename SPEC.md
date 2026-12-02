@@ -38,7 +38,7 @@ One set of settings for the whole installation; no per-store overrides.
   choice, the default, is "recipient's default": no sound is sent and the owner's own Pushover setting applies. The
   other choices are read from Pushover for the configured application token: the built-in sounds and any custom
   sounds uploaded to the Pushover account that owns the application. When the list cannot be read, saved choices are
-  kept and shown as they are. The page notes that a sound has no effect at lowest and low priority.
+  kept and shown as they are; the page waits for it 3 seconds at most. The page notes that a sound has no effect at lowest and low priority.
 - **SET-6** The configuration page opens from Local plugins and from a link in the admin's Configuration menu.
 
 ## 4. Event alerts
@@ -85,7 +85,7 @@ One set of settings for the whole installation; no per-store overrides.
   1024 characters. The link opens the entry in the admin system log.
 - **LOG-7** The plugin's own log entries are never turned into alerts.
 - **LOG-8** After installation, and after any pause of the sender, entries older than 1 hour are skipped, so
-  a restart does not push a backlog.
+  a restart does not push a backlog. Deleting entries or clearing the log never pushes an entry again.
 - **LOG-9** A checkbox above the rules, "Skip 'page not found' errors", on by default. When on, log entries starting
   with "Error 404" (nopCommerce's entry for a missing page, written at error level) are skipped before any rule is
   checked.
@@ -95,26 +95,35 @@ One set of settings for the whole installation; no per-store overrides.
 - **SND-1** The sender runs as a nopCommerce schedule task, every 60 seconds by default. An alert therefore
   arrives up to about a minute after its cause; the admin can change the period under Schedule tasks (nopCommerce
   applies a changed period after an application restart).
-- **SND-2** Pushover refuses the message (HTTP 4xx): the alert is marked failed with Pushover's error text and
+- **SND-2** An alert is sent when Pushover answers HTTP 200 with status 1. Pushover refuses the message (HTTP 4xx, or
+  another status): the alert is marked failed with Pushover's error text and
   is not retried.
-- **SND-3** Pushover does not answer or answers with a server error: the alert stays queued and is retried on
-  later runs, up to 5 attempts, then marked failed.
+- **SND-3** Pushover does not answer, answers with a server error, or the answer is not Pushover's: the run stops. The
+  alert stays queued and is retried on later runs, up to 5 attempts, then marked failed; alerts not attempted stay
+  queued.
 - **SND-4** Monthly quota used up (HTTP 429): sending pauses until the reset time Pushover reports. Alerts
-  queued meanwhile are marked failed; one entry goes to the system log.
+  queued meanwhile are marked failed; one entry goes to the system log. Saving another token, or a successful test
+  message with the saved one, ends the pause.
 - **SND-5** A send failure is written to the system log at most once per run, and never produces an alert
   (LOG-7).
 - **SND-6** Titles, texts and links longer than Pushover's limits (250, 1024, 512 characters) are cut, not
-  rejected. Messages are plain text.
+  rejected. The count of merged alerts (FLD-1) is never cut off. Messages are plain text.
+- **SND-7** A run starts no push later than 30 seconds after its start; the rest stays queued for the next run. Each
+  alert's result is saved right after its push.
+- **SND-8** Pushover refuses the token or the user key: sending stops and alerts queued meanwhile are marked failed,
+  until other keys are saved or a test message with the saved ones succeeds.
 
 ## 7. Flood guard
 
-Applies to all alerts, counted per sender run.
+Counted per sender run. FLD-1 and FLD-2 do not apply to event alerts: each stands for a different event, even when the
+texts are the same.
 
 - **FLD-1** Identical alerts (same title and text) waiting in the same run are sent as one, with the count.
 - **FLD-2** An alert identical to one sent in the last 10 minutes is not sent again; it is recorded as
-  suppressed. The window is a setting.
+  suppressed. The window is a setting; it cannot be longer than the history is kept (HIS-2).
 - **FLD-3** At most 10 pushes per run; the number is a setting. Higher priority goes first, then older.
-  The rest are recorded as suppressed and one push says "N more alerts suppressed", linking to the history.
+  The rest are recorded as suppressed and one push says "N more alerts suppressed", linking to the history. While
+  Pushover does not answer, nothing is suppressed by the cap. A summary not yet sent takes the next number in.
 
 ## 8. History
 
