@@ -109,3 +109,7 @@ For example `[GoPay] Payment 3051234567 for order 1234 failed: …`. Any other p
 `Nop.Plugin.Misc.Pushover.Tests` (NUnit) covers rule matching, the flood guard, text cutting, send results and the
 Pushover client against a fake HTTP handler. Build it below nopCommerce's `src` folder like the plugin (for example
 `src/Tests/Nop.Plugin.Misc.Pushover.Tests`) and run `dotnet test`.
+
+## Licence
+
+[MIT](LICENSE), © SUMA. The Pushover name and logo belong to Pushover, LLC and are not covered by it.

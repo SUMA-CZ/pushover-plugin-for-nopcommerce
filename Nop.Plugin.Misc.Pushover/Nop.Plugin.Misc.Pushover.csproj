@@ -2,11 +2,11 @@
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
-    <!--Author and licence: placeholders until publishing is decided-->
-    <Copyright>TBD</Copyright>
-    <Company>TBD</Company>
-    <Authors>TBD</Authors>
+    <Copyright>Copyright © SUMA</Copyright>
+    <Company>SUMA</Company>
+    <Authors>SUMA</Authors>
     <Version>1.0.0</Version>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <RepositoryType>Git</RepositoryType>
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>

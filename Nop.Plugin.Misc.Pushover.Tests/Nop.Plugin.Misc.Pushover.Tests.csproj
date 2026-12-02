@@ -6,6 +6,9 @@
   or pass -p:PushoverPluginProject=<path to the plugin's .csproj>.-->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
+    <Copyright>Copyright © SUMA</Copyright>
+    <Company>SUMA</Company>
+    <Authors>SUMA</Authors>
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <IsPackable>false</IsPackable>
