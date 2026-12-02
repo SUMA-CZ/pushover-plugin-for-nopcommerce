@@ -28,12 +28,22 @@ the system log can be pushed.
 
 ## Install
 
-1. Build `Nop.Plugin.Misc.Pushover` below the `src` folder of nopCommerce (for example
-   `src/Plugins/Nop.Plugin.Misc.Pushover`), or pass `-p:NopSrcDir=<path to src>`. The output goes to
-   `Presentation/Nop.Web/Plugins/Misc.Pushover`.
-2. Admin → Configuration → Local plugins → "Pushover alerts" → Install, then restart.
-3. Configure (below). The page opens from Configuration → Local plugins, or from the "Pushover alerts" link in
+### From the release zip
+
+1. Download `Misc.Pushover-<version>.zip` from the
+   [releases](https://github.com/SUMA-CZ/pushover-plugin-for-nopcommerce/releases).
+2. Admin → Configuration → Local plugins → "Upload plugin or theme".
+3. Find "Pushover alerts" in the list, click Install and restart the application.
+4. Configure (below). The page opens from Configuration → Local plugins, or from the "Pushover alerts" link in
    the Configuration menu.
+
+### From source
+
+Build `Nop.Plugin.Misc.Pushover` below the `src` folder of nopCommerce (for example
+`src/Plugins/Nop.Plugin.Misc.Pushover`), or pass `-p:NopSrcDir=<path to src>`. The output goes to
+`Presentation/Nop.Web/Plugins/Misc.Pushover`. Then continue with step 3 above.
+
+### What installing does
 
 Installing creates the `PushoverMessage` table, the schedule task "Pushover alerts", the settings with one log rule
 ("Errors") and the texts. Uninstalling removes all of them.
@@ -110,14 +120,29 @@ plugin is installed:
 
 For example `[GoPay] Payment 3051234567 for order 1234 failed: …`. Any other prefix works with a manually added rule.
 
-## Tests
+## Build and test
+
+Build against nopCommerce `release-5.00.1` with the .NET 10 SDK; see [From source](#from-source).
 
 `Nop.Plugin.Misc.Pushover.Tests` (NUnit) covers rule matching, the flood guard, text cutting, send results and the
 Pushover client against a fake HTTP handler. Build it below nopCommerce's `src` folder like the plugin (for example
 `src/Tests/Nop.Plugin.Misc.Pushover.Tests`) and run `dotnet test`.
 
+| Script | Does |
+| --- | --- |
+| `build/package.sh <nopCommerce src folder> [output folder]` | builds the plugin and writes `Misc.Pushover-<version>.zip`, by default into `dist/` |
+| `build/ci.sh <nopCommerce checkout> [output folder]` | copies both projects into the checkout, builds, runs the tests and writes the zip |
+
+| Workflow | Runs on | Does |
+| --- | --- | --- |
+| `.github/workflows/build.yml` | push to `main`, pull request | runs `build/ci.sh` against nopCommerce `release-5.00.1` and keeps the zip |
+| `.github/workflows/release.yml` | tag `v<version>` | the same, then attaches the zip to the GitHub release of the tag |
+
+The tag, `plugin.json` and the project file must carry the same version. Changes between versions:
+[CHANGELOG.md](CHANGELOG.md).
+
 The requirements are in [SPEC.md](SPEC.md); comments in the code refer to them by ID.
 
 ## Licence
 
-[MIT](LICENSE), © SUMA. The Pushover name and logo belong to Pushover, LLC and are not covered by it.
+[MIT](LICENSE), © SUMA spol. s r.o. The Pushover name and logo belong to Pushover, LLC and are not covered by it.
