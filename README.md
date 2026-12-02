@@ -8,6 +8,19 @@ A nopCommerce 5.00 plugin (`Misc.Pushover`) that sends [Pushover](https://pushov
 Alerts go to the owner only, never to customers. Other plugins need no reference to this one: whatever they write to
 the system log can be pushed.
 
+## Features
+
+- Alerts for orders (placed, paid, cancelled, refunded), shipments (sent, delivered) and new customers, each with its
+  own on/off switch, priority and sound
+- System-log alerts by ordered rules: level, message text, priority and sound, or "Do not send" to mute known noise
+- Ready-made log rules for known plugins
+- Custom Pushover sounds and group keys
+- Links from order, shipment and customer alerts to their admin pages
+- Customer names in alerts are optional; no e-mail, phone or address is sent
+- Flood protection: identical alerts merged, repeats suppressed, pushes per run capped
+- Retries when Pushover does not answer; sending pauses when the monthly quota is used up
+- Configuration page with status, remaining quota, test message and history of all alerts
+
 ## Install
 
 1. Build `Nop.Plugin.Misc.Pushover` below the `src` folder of nopCommerce (for example
@@ -63,9 +76,9 @@ The cap, the repeat window and the history days are settings on the page.
 | Shipment delivered | off, normal |
 | Customer registered | off, normal |
 
-Title: the store's name. Text: e.g. "New order 1234, 2 490 Kč". With "Include customer name" on, the customer's full
-name is added (the billing name for a guest order); no e-mail, phone or address is ever sent. Each alert links to
-its admin page. Texts are language resources (`Plugins.Misc.Pushover.Alert.*`) in the default admin language.
+Title: the store's name. Text: e.g. "New order 1234, 2 490 Kč". With "Include customer names in
+notifications" on, the customer's full name is added (the billing name for a guest order); no e-mail, phone or address
+is ever sent. Each alert links to its admin page. Texts are language resources (`Plugins.Misc.Pushover.Alert.*`) in the default admin language.
 
 ## Log rules
 
@@ -74,7 +87,7 @@ them against an ordered list of rules: name, minimum level, optional "message co
 priority, sound, on/off. The first enabled rule that matches decides; an entry matching no rule is not sent.
 
 - Priority "Do not send" mutes what a rule matches: place it above a broader rule to silence a known noisy message.
-- "Do not send 'Not found' 404 error logs" (on by default) skips nopCommerce's `Error 404…` entries before any rule.
+- "Skip 'page not found' errors" (on by default) skips nopCommerce's `Error 404…` entries before any rule.
 - The plugin's own entries start with `[Pushover]` and are never pushed.
 - Installed rule: "Errors" — level Error and above, high priority.
 
@@ -96,8 +109,3 @@ For example `[GoPay] Payment 3051234567 for order 1234 failed: …`. Any other p
 `Nop.Plugin.Misc.Pushover.Tests` (NUnit) covers rule matching, the flood guard, text cutting, send results and the
 Pushover client against a fake HTTP handler. Build it below nopCommerce's `src` folder like the plugin (for example
 `src/Tests/Nop.Plugin.Misc.Pushover.Tests`) and run `dotnet test`.
-
-## Not included
-
-Pushes to customers, different recipients per store or per alert, emergency priority, device targeting,
-attachments, HTML messages, other services than Pushover, and an API for other plugins to push directly.
