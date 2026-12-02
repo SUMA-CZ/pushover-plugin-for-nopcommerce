@@ -21,6 +21,11 @@ the system log can be pushed.
 - Retries when Pushover does not answer; sending pauses when the monthly quota is used up
 - Configuration page with status, remaining quota, test message and history of all alerts
 
+## Requirements
+
+- nopCommerce 5.00
+- a [Pushover](https://pushover.net) account
+
 ## Install
 
 1. Build `Nop.Plugin.Misc.Pushover` below the `src` folder of nopCommerce (for example
@@ -41,8 +46,8 @@ Installing creates the `PushoverMessage` table, the schedule task "Pushover aler
 3. In the plugin's configuration page: paste the token and the key, leave "Send alerts" on, click **Send test
    message** (it uses the values in the form and shows Pushover's own error text if it fails), then **Save**.
 
-The Status section shows the plugin's status, the remaining monthly messages as Pushover reports them, the pushes of
-the last 24 hours and the last send error.
+The Status section shows the plugin's status, the remaining monthly messages as Pushover reports them, the alerts of
+the last 24 hours by status and the last send error.
 
 Sounds: each alert and each log rule has a sound. "Recipient's default" sends none, so the phone's own Pushover
 setting applies. The other choices are read from Pushover for the token, including custom sounds uploaded to the
@@ -78,7 +83,8 @@ The cap, the repeat window and the history days are settings on the page.
 
 Title: the store's name. Text: e.g. "New order 1234, 2 490 Kč". With "Include customer names in
 notifications" on, the customer's full name is added (the billing name for a guest order); no e-mail, phone or address
-is ever sent. Each alert links to its admin page. Texts are language resources (`Plugins.Misc.Pushover.Alert.*`) in the default admin language.
+is ever sent. Each alert links to its admin page. Texts are language resources (`Plugins.Misc.Pushover.Alert.*`) in
+the default admin language; the plugin ships English only.
 
 ## Log rules
 
@@ -109,6 +115,8 @@ For example `[GoPay] Payment 3051234567 for order 1234 failed: …`. Any other p
 `Nop.Plugin.Misc.Pushover.Tests` (NUnit) covers rule matching, the flood guard, text cutting, send results and the
 Pushover client against a fake HTTP handler. Build it below nopCommerce's `src` folder like the plugin (for example
 `src/Tests/Nop.Plugin.Misc.Pushover.Tests`) and run `dotnet test`.
+
+The requirements are in [SPEC.md](SPEC.md); comments in the code refer to them by ID.
 
 ## Licence
 

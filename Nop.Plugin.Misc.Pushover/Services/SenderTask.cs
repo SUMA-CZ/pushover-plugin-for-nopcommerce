@@ -91,6 +91,7 @@ public class SenderTask : IScheduleTask
 
     private async Task ScanLogAsync(PushoverSettings settings, DateTime nowUtc, List<string> changed)
     {
+        // nopCommerce publishes no event for a new log entry and ILogger cannot filter by id, so the table is read directly
         var maxId = await _logRepository.Table.MaxAsync(l => (int?)l.Id) ?? 0;
         var lastId = settings.LastLogId;
 
